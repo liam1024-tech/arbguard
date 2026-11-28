@@ -24,7 +24,7 @@ import type {
   TradeRecord,
 } from "../../agent/types.js";
 import { DEFAULT_RISK_CONFIG, validateRiskPatch } from "../../risk/config.js";
-import { validateTargets } from "./ceilings.js";
+import { validateTargets } from "../../agent/targets.js";
 
 export const DEMO_WALLET = "0x0000000000000000000000000000000000000133";
 
@@ -215,8 +215,8 @@ export class MockAgentController implements AgentController {
   getRiskConfig(): RiskConfig {
     return { ...this.risk };
   }
-  getRiskChanges(): RiskConfigChange[] {
-    return [...this.riskChanges];
+  getRiskChanges(n: number): RiskConfigChange[] {
+    return this.riskChanges.slice(-clampN(n));
   }
 
   setRiskConfig(partial: Partial<RiskConfig>, who = "api"): SetResult {
@@ -224,17 +224,22 @@ export class MockAgentController implements AgentController {
     const errors = v.errors;
     const ok = v.ok;
     if (ok) this.risk = { ...this.risk, ...v.value };
-    const change: RiskConfigChange = { ts: this.iso(), who, changes: partial, ok, errors };
-    this.riskChanges.push(change);
+    const change: RiskConfigChange = { ts: this.iso(), who, changes: ok ? v.value! : partial, ok, errors };
+    this.push(this.riskChanges, change, 500);
     this.emit({ type: "risk-config", ts: change.ts, config: this.getRiskConfig(), change });
     if (ok) this.emitStatus();
     return { ok, errors };
   }
 
   setTargets(input: TargetsInput, who = "api"): SetResult {
-    const errors = validateTargets(input, this.targets, this.risk);
-    if (errors.length > 0) return { ok: false, errors };
-    this.targets = { ...this.targets, ...input };
+    // Same validator as the real Agent (src/agent/targets.ts). Like the real agent, the loop size is still capped
+    // by risk.maxPositionUsdt at decision time rather than rejected here.
+    const v = validateTargets(input, this.targets);
+    if (!v.ok) {
+      this.emit({ type: "error", ts: this.iso(), message: `setTargets by ${who} rejected: ${v.errors.join("; ")}` });
+      return { ok: false, errors: v.errors };
+    }
+    this.targets = v.value!;
     if (input.riskAppetite) {
       // Appetite only moves the signal safety margin; it never relaxes hard ceilings.
       this.setRiskConfig({ safetyMarginBps: APPETITE_MARGIN[input.riskAppetite] }, who);
@@ -467,6 +472,7 @@ export class MockAgentController implements AgentController {
       mode: "dry-run",
       direction: c.direction,
       size: c.size,
+      sizeUsdt: c.sizeUsdt,
       legs,
       status: "simulated",
       profit: fmt(profitUsdt, 4),

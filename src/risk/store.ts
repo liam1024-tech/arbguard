@@ -30,6 +30,7 @@ export class RiskConfigStore {
   private readonly persist: boolean;
   private readonly now: () => Date;
   private readonly listeners = new Set<RiskChangeListener>();
+  private readonly attemptListeners = new Set<RiskChangeListener>();
 
   constructor(opts: RiskConfigStoreOptions = {}) {
     this.path = opts.path ?? DEFAULT_RISK_CONFIG_PATH;
@@ -62,6 +63,12 @@ export class RiskConfigStore {
     return () => this.listeners.delete(l);
   }
 
+  /** Notified on EVERY attempt, accepted or rejected (change.ok tells which); config is the current config. */
+  onAttempt(l: RiskChangeListener): () => void {
+    this.attemptListeners.add(l);
+    return () => this.attemptListeners.delete(l);
+  }
+
   /** Validated, all-or-nothing update. `who` identifies the actor ("chat:<user>", "dashboard", "operator", "agent"). */
   set(patch: unknown, who: string): SetResult {
     const actor = typeof who === "string" && who.trim() ? who.trim().slice(0, 64) : "unknown";
@@ -79,6 +86,7 @@ export class RiskConfigStore {
     }
     if (this.persist) appendJsonl(this.changesPath, change);
     if (v.ok) for (const l of this.listeners) l(this.get(), change);
+    for (const l of this.attemptListeners) l(this.get(), change);
     return { ok: v.ok, errors: v.errors };
   }
 

@@ -1,8 +1,10 @@
 /**
  * Agent controller: watch -> signal -> risk guard -> execute -> record.
  *
- * - Every snapshot yields exactly one DecisionRecord (FIRE or SKIP) appended to data/decisions.jsonl,
- *   annotated with the risk verdict when the signal fired.
+ * - Every NEW block observed yields exactly one DecisionRecord (FIRE or SKIP) appended to data/decisions.jsonl,
+ *   annotated with the risk verdict when the signal fired. Ticks never overlap (a concurrent tick() joins the one in
+ *   flight, start() is idempotent) and a snapshot at a block that was already decided is dropped, so the trail has
+ *   one row per block even when the loop is woken early (setTargets) or the RPC returns a stale block.
  * - The risk guard runs on every FIRE, independent of the signal, before anything reaches the executor.
  * - Dry-run trades a VIRTUAL portfolio (default: 1 HSK, what the user plans to fund) so the full loop,
  *   sizing, cooldowns and PnL can be exercised with an unfunded wallet. Live mode reads real balances.
@@ -18,6 +20,7 @@ import type {
   Position,
   RiskAppetite,
   RiskConfig,
+  RiskConfigChange,
   SetResult,
   SpreadPoint,
   Targets,
@@ -25,6 +28,9 @@ import type {
   TradeRecord,
 } from "./types.js";
 import { HARD_LIMITS } from "../risk/config.js";
+import { DEFAULT_TARGETS, validateTargets } from "./targets.js";
+
+export { DEFAULT_TARGETS, TARGET_INTERVAL_BOUNDS, validateTargets } from "./targets.js";
 import { checkTrade, minOutFor, type RiskVerdict } from "../risk/guard.js";
 import type { RiskConfigStore } from "../risk/store.js";
 import { evaluateSignal, type SignalConfig } from "../signal/engine.js";
@@ -37,15 +43,7 @@ import { fromUnits } from "../lib/math.js";
 import type { LoopSnapshot, LoopSnapshotOptions } from "../watcher/loops.js";
 import { PnlTracker, utcDay, type PortfolioUnits } from "./pnl.js";
 
-export const DEFAULT_TARGETS: Targets = Object.freeze({
-  sizeUsdt: 50,
-  tradeIntervalSec: 15,
-  riskAppetite: "medium",
-  assets: Object.freeze(["HSK", "WHSK"]) as readonly AssetSymbol[],
-});
-
 export const APPETITE_MARGIN_MULTIPLIER: Readonly<Record<RiskAppetite, number>> = { low: 2, medium: 1, high: 0.5 };
-const TARGET_INTERVAL_BOUNDS = { min: 5, max: 3600 };
 const HISTORY_MAX = 2000;
 
 export interface AgentDeps {
@@ -75,38 +73,6 @@ export function directionsFor(assets: readonly AssetSymbol[]): LoopDirection[] {
   return d;
 }
 
-export function validateTargets(t: unknown, cur: Targets): { ok: boolean; errors: string[]; value?: Targets } {
-  const errors: string[] = [];
-  if (t === null || typeof t !== "object" || Array.isArray(t)) return { ok: false, errors: ["targets must be an object"] };
-  const out: { -readonly [K in keyof Targets]: Targets[K] } = { ...cur };
-  for (const [k, v] of Object.entries(t)) {
-    switch (k) {
-      case "sizeUsdt":
-        if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) errors.push("sizeUsdt: must be a positive number");
-        else if (v > HARD_LIMITS.maxPositionUsdt.max) errors.push(`sizeUsdt: exceeds hard ceiling ${HARD_LIMITS.maxPositionUsdt.max}`);
-        else out.sizeUsdt = v;
-        break;
-      case "tradeIntervalSec":
-        if (typeof v !== "number" || !Number.isInteger(v) || v < TARGET_INTERVAL_BOUNDS.min || v > TARGET_INTERVAL_BOUNDS.max) {
-          errors.push(`tradeIntervalSec: integer in [${TARGET_INTERVAL_BOUNDS.min}, ${TARGET_INTERVAL_BOUNDS.max}]`);
-        } else out.tradeIntervalSec = v;
-        break;
-      case "riskAppetite":
-        if (v !== "low" && v !== "medium" && v !== "high") errors.push("riskAppetite: low|medium|high");
-        else out.riskAppetite = v;
-        break;
-      case "assets":
-        if (!Array.isArray(v) || v.length === 0 || v.some((a) => a !== "HSK" && a !== "WHSK" && a !== "USDT")) {
-          errors.push("assets: non-empty subset of HSK, WHSK, USDT");
-        } else out.assets = [...new Set(v as AssetSymbol[])];
-        break;
-      default:
-        errors.push(`unknown field: ${k}`);
-    }
-  }
-  return errors.length ? { ok: false, errors } : { ok: true, errors: [], value: out };
-}
-
 export class Agent implements AgentController {
   private readonly d: AgentDeps;
   private readonly now: () => number;
@@ -119,6 +85,10 @@ export class Agent implements AgentController {
   private paused = false;
   private stopRequested = false;
   private wake: (() => void) | undefined;
+  private loop: Promise<void> | null = null;
+  private inflight: Promise<DecisionRecord | null> | null = null;
+  /** Highest block that produced a decision (restored from the decision log on startup). */
+  private lastDecidedBlock: bigint | null = null;
   private balances: PortfolioUnits = { hsk: 0n, whsk: 0n, usdt: 0n };
   private mid = 0;
   private lastBlock: string | null = null;
@@ -141,6 +111,14 @@ export class Agent implements AgentController {
     if (deps.mode === "dry-run") this.balances = deps.virtualStart ?? { hsk: 10n ** 18n, whsk: 0n, usdt: 0n };
     // Restore history; today's trades of the same mode count toward daily limits (and cooldown).
     if (deps.decisionLog) this.decisions.push(...deps.decisionLog.tail(200));
+    for (const d of this.decisions) {
+      try {
+        const b = BigInt(d.block);
+        if (this.lastDecidedBlock === null || b > this.lastDecidedBlock) this.lastDecidedBlock = b;
+      } catch {
+        /* malformed legacy row */
+      }
+    }
     if (deps.tradeLog) {
       const past = deps.tradeLog.tail(500);
       this.trades.push(...past.slice(-200));
@@ -160,7 +138,8 @@ export class Agent implements AgentController {
       }
     }
     if (deps.spreadLogPath) this.spreads.push(...readJsonlTail<SpreadPoint>(deps.spreadLogPath, 500));
-    deps.riskStore.onChange((config, change) => this.emit({ type: "risk-config", ts: change.ts, config, change }));
+    // Every attempt (accepted or rejected) is pushed to subscribers so the dashboard's change history stays live.
+    deps.riskStore.onAttempt((config, change) => this.emit({ type: "risk-config", ts: change.ts, config, change }));
   }
 
   private pxFromTrade(t: TradeRecord): number {
@@ -215,6 +194,10 @@ export class Agent implements AgentController {
   getRiskConfig(): RiskConfig {
     return this.d.riskStore.get();
   }
+  getRiskChanges(n: number): RiskConfigChange[] {
+    if (!Number.isFinite(n) || n <= 0) return [];
+    return this.d.riskStore.history(Math.floor(n));
+  }
   setRiskConfig(partial: Partial<RiskConfig>, who = "dashboard"): SetResult {
     const r = this.d.riskStore.set(partial, who);
     if (r.ok) this.emitStatus();
@@ -261,11 +244,24 @@ export class Agent implements AgentController {
     if (this.d.mode === "live") this.balances = await this.d.port.balances();
   }
 
-  async start(maxDurationMs?: number): Promise<void> {
-    if (this.running) return;
-    await this.init();
+  /** Idempotent: a second start() while the loop runs returns the same promise instead of starting a second loop. */
+  start(maxDurationMs?: number): Promise<void> {
+    if (this.loop) return this.loop;
+    this.loop = this.runLoop(maxDurationMs).finally(() => {
+      this.loop = null;
+    });
+    return this.loop;
+  }
+
+  private async runLoop(maxDurationMs?: number): Promise<void> {
     this.running = true;
     this.stopRequested = false;
+    try {
+      await this.init();
+    } catch (e) {
+      this.running = false;
+      throw e;
+    }
     const until = maxDurationMs !== undefined ? this.now() + maxDurationMs : Infinity;
     this.emitStatus();
     try {
@@ -317,8 +313,19 @@ export class Agent implements AgentController {
     return this.priorEntries.filter((e) => utcDay(e.ts) === utcDay(nowMs)).length;
   }
 
-  /** One watch -> signal -> risk -> execute -> record iteration. */
-  async tick(): Promise<DecisionRecord | null> {
+  /**
+   * One watch -> signal -> risk -> execute -> record iteration. Calls never overlap: while a tick is in flight,
+   * further calls return its promise. Returns null on watcher error or when the block was already decided.
+   */
+  tick(): Promise<DecisionRecord | null> {
+    if (this.inflight) return this.inflight;
+    this.inflight = this.tickOnce().finally(() => {
+      this.inflight = null;
+    });
+    return this.inflight;
+  }
+
+  private async tickOnce(): Promise<DecisionRecord | null> {
     const risk = this.d.riskStore.get();
     const maxSize = Math.min(this.targets.sizeUsdt, risk.maxPositionUsdt);
     const scfg = this.signalConfig(risk, maxSize);
@@ -331,8 +338,13 @@ export class Agent implements AgentController {
       return null;
     }
     this.mid = snap.usdtPerWhsk;
-    this.lastBlock = snap.blockNumber.toString();
     this.lastUpdate = snap.timestamp;
+    if (this.lastDecidedBlock !== null && snap.blockNumber <= this.lastDecidedBlock) {
+      // Same (or older, e.g. lagging RPC node) block as the last decision: nothing new to decide on.
+      return null;
+    }
+    this.lastDecidedBlock = snap.blockNumber;
+    this.lastBlock = snap.blockNumber.toString();
     if (!this.pnl) {
       this.pnl = new PnlTracker(this.balances, snap.usdtPerWhsk);
       for (const e of this.priorEntries) this.pnl.record({ ...e, prior: true });

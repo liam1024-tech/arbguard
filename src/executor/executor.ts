@@ -31,7 +31,7 @@ import {
   type StateOverrideEntry,
   type TxRequest,
 } from "./tx.js";
-import type { TradeLog } from "./log.js";
+import { deriveSizeUsdt, type TradeLog } from "./log.js";
 
 const E18 = 10n ** 18n;
 /** Gas assumed per step when it cannot be estimated (quote-only dry-run). */
@@ -348,6 +348,8 @@ export class Executor {
       mode: this.mode,
       direction: plan.direction,
       size: fromUnits(plan.amountIn, 18),
+      sizeUsdt: deriveSizeUsdt({ direction: plan.direction, size: fromUnits(plan.amountIn, 18), legs }) ??
+        (plan.direction === "USDT_FIRST" ? fromUnits(plan.amountIn, 18) : (Number(fromUnits(plan.amountIn, 18)) * px).toFixed(6)),
       legs,
       status,
       profit: net.toFixed(18).replace(/\.?0+$/, "") || "0",

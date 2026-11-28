@@ -157,7 +157,15 @@ export interface TradeRecord {
   readonly decisionId: string;
   readonly mode: "dry-run" | "live";
   readonly direction: LoopDirection;
+  /** Size in the starting token (WHSK for WHSK_FIRST, USDT for USDT_FIRST), human. */
   readonly size: string;
+  /**
+   * USDT-valued notional of the loop, human: USDT spent (USDT_FIRST) or USDT received on leg 1 (WHSK_FIRST),
+   * realized amount when known, else the quoted amount. Written by the executor for new trades; derived on read
+   * from the recorded leg amounts for older records (the log file is never rewritten). null only when a legacy
+   * record has no leg-1 amounts to derive it from.
+   */
+  readonly sizeUsdt: string | null;
   readonly legs: readonly TradeLegRecord[];
   readonly status: TradeStatus;
   /** Realized profit in the starting token, net of gas (human). */
@@ -187,10 +195,14 @@ export interface RiskConfig {
   readonly killSwitch: boolean;
 }
 
+/** One risk-config change attempt, as logged to data/risk-config-changes.jsonl (accepted AND rejected). */
 export interface RiskConfigChange {
   readonly ts: string;
+  /** Actor: "dashboard", "chat", "operator:...", "agent:stop-loss", ... */
   readonly who: string;
+  /** The applied patch when ok; a sanitized echo of the requested patch when rejected. */
   readonly changes: Partial<RiskConfig>;
+  /** true = accepted and applied; false = rejected, nothing applied. */
   readonly ok: boolean;
   readonly errors: readonly string[];
 }
@@ -230,6 +242,8 @@ export interface AgentController {
   /** Most recent n trades, oldest first. */
   getTrades(n: number): TradeRecord[];
   getRiskConfig(): RiskConfig;
+  /** Most recent n risk-config change attempts (accepted and rejected), oldest first. */
+  getRiskChanges(n: number): RiskConfigChange[];
   /** Validated against hard ceilings; rejected fields are listed in errors and nothing is applied when !ok. */
   setRiskConfig(partial: Partial<RiskConfig>, who?: string): SetResult;
   setTargets(targets: TargetsInput, who?: string): SetResult;

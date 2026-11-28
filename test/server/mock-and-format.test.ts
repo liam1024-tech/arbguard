@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../../src/agent/types.js";
+import { validateTargets } from "../../src/agent/targets.js";
 import { MockAgentController } from "../../src/server/mock/mockController.js";
 import { escapeHtml, fmtSigned, niceTicks, shortHash, txUrl } from "../../web/src/format.js";
 
@@ -31,7 +32,42 @@ describe("MockAgentController", () => {
     const r = m.setRiskConfig({ slippageCapBps: 20, maxPositionUsdt: 99_999 });
     expect(r.ok).toBe(false);
     expect(m.getRiskConfig()).toEqual(before);
-    expect(m.setTargets({ sizeUsdt: before.maxPositionUsdt + 1 }).ok).toBe(false);
+    expect(m.setTargets({ sizeUsdt: 1e9 }).ok).toBe(false);
+    // rejected attempts are kept in the change history with their errors
+    const last = m.getRiskChanges(1)[0]!;
+    expect(last.ok).toBe(false);
+    expect(last.errors.length).toBeGreaterThan(0);
+  });
+
+  it("validates targets with exactly the real agent's validateTargets", () => {
+    const m = make();
+    const cur = m.getStatus().targets;
+    const cases: unknown[] = [
+      { sizeUsdt: 1e9 },
+      { sizeUsdt: -1 },
+      { tradeIntervalSec: 1 },
+      { tradeIntervalSec: 7.5 },
+      { riskAppetite: "yolo" },
+      { assets: [] },
+      { assets: ["BTC"] },
+      { foo: 1 },
+      { sizeUsdt: 30, assets: ["USDT", "USDT"] },
+      { riskAppetite: "low" },
+    ];
+    for (const c of cases) {
+      const expected = validateTargets(c, cur);
+      const got = m.setTargets(c as never);
+      expect(got).toEqual({ ok: expected.ok, errors: expected.errors });
+      if (got.ok) {
+        expect(m.getStatus().targets).toEqual({ ...expected.value, riskAppetite: expected.value!.riskAppetite });
+        // restore
+        m.setTargets(cur);
+      }
+    }
+  });
+
+  it("trades carry a USDT-valued size", () => {
+    for (const t of make().getTrades(20)) expect(Number(t.sizeUsdt)).toBeGreaterThan(0);
   });
 
   it("never fires while the kill switch is on or paused", () => {

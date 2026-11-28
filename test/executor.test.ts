@@ -205,7 +205,9 @@ describe("Executor dry-run", () => {
     expect(r.deltas.usdt).toBe(0n);
     expect(r.deltas.whsk).toBeGreaterThan(PLAN.wrapAmount); // 0.5 wrapped -> 0.722 back
     expect(Number(r.record.profit)).toBeGreaterThan(0.2);
+    expect(r.record.sizeUsdt).toBe("39"); // USDT out of leg 1 (0.5 WHSK * 78)
     expect(log.tail(5)).toHaveLength(1);
+    expect(log.tail(5)[0]!.sizeUsdt).toBe("39");
   });
 
   it("falls back to quote-only when state overrides are unsupported", async () => {
