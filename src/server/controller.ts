@@ -14,11 +14,11 @@ export interface ControllerHandle {
 }
 
 export async function createController(env: NodeJS.ProcessEnv = process.env): Promise<ControllerHandle> {
-  const kind = (env.ARBGUARD_CONTROLLER ?? "mock").toLowerCase();
+  const kind = (env.ARBGUARD_CONTROLLER?.trim() || "mock").toLowerCase();
   if (kind === "mock") {
     const mock = new MockAgentController({
-      logPath: env.MOCK_SPREAD_LOG ?? "data/spread-log.jsonl",
-      tickMs: Number(env.MOCK_TICK_MS ?? 2000),
+      logPath: env.MOCK_SPREAD_LOG || "data/spread-log.jsonl",
+      tickMs: Number(env.MOCK_TICK_MS || 2000),
     });
     return { controller: mock, demo: true, stop: () => mock.stop() };
   }

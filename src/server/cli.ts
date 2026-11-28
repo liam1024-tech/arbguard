@@ -28,7 +28,7 @@ const server = createDashboardServer({
   controller: handle.controller,
   chat,
   demo: handle.demo,
-  staticDir: process.env.ARBGUARD_WEB_DIR ?? "web/dist",
+  staticDir: process.env.ARBGUARD_WEB_DIR || "web/dist",
   readOnly: sec.readOnly,
   ...(sec.apiToken ? { apiToken: sec.apiToken } : {}),
 });

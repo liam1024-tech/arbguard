@@ -4,6 +4,8 @@
   "description": "ArbGuard - risk-first autonomous arbitrage agent for HSKSwap (testnet only)",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "build:server": "tsc -p tsconfig.build.json",
+    "start": "node dist/src/server/cli.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "watch": "tsc -p tsconfig.json --watch --noEmit",

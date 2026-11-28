@@ -45,6 +45,19 @@ describe("resolveServerSecurity (bind/auth rules)", () => {
     expect(() => resolveServerSecurity({ ARBGUARD_CONTROLLER: "live" })).toThrow(/mock" or "real/);
   });
 
+  it("empty values (as in .env.example) fall back to the safe defaults", async () => {
+    expect(resolveServerSecurity({ ARBGUARD_HOST: "", ARBGUARD_PORT: "", ARBGUARD_CONTROLLER: "", ARBGUARD_API_TOKEN: "", ARBGUARD_READ_ONLY: "0" })).toMatchObject({
+      host: "127.0.0.1",
+      port: 8787,
+      controller: "mock",
+      apiToken: undefined,
+      readOnly: false,
+    });
+    const h = await createController({ ARBGUARD_CONTROLLER: "", MOCK_SPREAD_LOG: "", MOCK_TICK_MS: "" });
+    expect(h.demo).toBe(true);
+    await h.stop();
+  });
+
   it("createController refuses the real agent on a public bind without a token (before touching RPC)", async () => {
     await expect(createController({ ARBGUARD_CONTROLLER: "real", ARBGUARD_HOST: "0.0.0.0" })).rejects.toThrow(/refusing/);
   });

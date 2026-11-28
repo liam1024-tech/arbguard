@@ -1,15 +1,45 @@
+# ArbGuard: one service serving dashboard + API + agent on one port (HSK Chain TESTNET only).
+# Usage: cp .env.example .env && edit && docker compose up -d --build   (see docs/DEPLOY.md)
 services:
   arbguard:
     build: .
-    ports:
-      - "8787:8787"
+    image: arbguard:local
+    container_name: arbguard
+    # Optional: a missing .env is fine (safe defaults: mock demo, dry-run). `environment:` below wins over .env.
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      ARBGUARD_HOST: "0.0.0.0"
+      ARBGUARD_HOST: "0.0.0.0" # inside the container; exposure is controlled by `ports` below
       ARBGUARD_PORT: "8787"
-      ARBGUARD_CONTROLLER: "real"
-      # ARBGUARD_LIVE stays unset -> dry-run against live testnet data.
+      ARBGUARD_DATA_DIR: /app/data
+    ports:
+      # Default publishes on the host's loopback only; put a TLS reverse proxy in front for public access,
+      # or set ARBGUARD_PUBLISH_ADDR=0.0.0.0 (then set ARBGUARD_API_TOKEN, see docs/DEPLOY.md).
+      - "${ARBGUARD_PUBLISH_ADDR:-127.0.0.1}:${ARBGUARD_PUBLISH_PORT:-8787}:8787"
     volumes:
-      - ./data:/app/data
+      # Named volume: created owned by the image's non-root user (uid 1000). Holds decisions/trades/risk config.
+      # Backup/restore commands: docs/DEPLOY.md.
+      - arbguard-data:/app/data
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  arbguard-data:

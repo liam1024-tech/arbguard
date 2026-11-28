@@ -3,12 +3,12 @@ import "dotenv/config";
 import { assertTestnet, getPublicClient } from "../chain/clients.js";
 import { startWatcher } from "./loop.js";
 
-const intervalMs = Number(process.env.WATCH_INTERVAL_MS ?? 10_000);
+const intervalMs = Number(process.env.WATCH_INTERVAL_MS || 10_000);
 const sizesUsdt = (process.env.WATCH_SIZES_USDT ?? "1,10,100,1000")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
-const logPath = process.env.WATCH_LOG_PATH ?? "data/spread-log.jsonl";
+const logPath = process.env.WATCH_LOG_PATH || "data/spread-log.jsonl";
 const maxIterations = process.env.WATCH_MAX_ITERATIONS ? Number(process.env.WATCH_MAX_ITERATIONS) : undefined;
 
 const client = getPublicClient();

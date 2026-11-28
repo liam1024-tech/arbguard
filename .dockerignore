@@ -1,7 +1,22 @@
-node_modules
-.git
+# Secrets and local state never enter the build context.
 .env
+.env.*
+!.env.example
 data
+**/*.pem
+**/*.key
+# Rebuilt inside the image.
+node_modules
 dist
 web/dist
-docs/screenshots
+# Not needed in the image.
+.git
+.gitignore
+docs
+test
+scripts
+web/scripts
+*.log
+Dockerfile
+docker-compose.yml
+.dockerignore
