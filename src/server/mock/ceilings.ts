@@ -1,6 +1,6 @@
 /**
- * Hard ceilings used by the MockAgentController. The real controller (src/agent) enforces its own
- * ceilings from the risk guard; these mirror them so the demo UI and chat behave the same way.
+ * Target validation for the MockAgentController. Risk limits are validated by the real risk guard's
+ * validateRiskPatch (src/risk/config.ts), so the demo enforces exactly the same hard ceilings.
  */
 import type { AssetSymbol, RiskConfig, Targets, TargetsInput } from "../../agent/types.js";
 
@@ -9,17 +9,6 @@ export interface Range {
   readonly max: number;
   readonly unit: string;
 }
-
-export const RISK_CEILINGS: Readonly<Record<Exclude<keyof RiskConfig, "killSwitch">, Range>> = {
-  maxPositionUsdt: { min: 1, max: 1000, unit: "USDT" },
-  maxDailyLossUsdt: { min: 0, max: 100, unit: "USDT" },
-  stopLossUsdt: { min: 0, max: 200, unit: "USDT" },
-  slippageCapBps: { min: 1, max: 200, unit: "bps" },
-  cooldownSec: { min: 5, max: 86_400, unit: "s" },
-  minHskReserve: { min: 0.05, max: 100, unit: "HSK" },
-  maxTradesPerDay: { min: 0, max: 500, unit: "trades" },
-  safetyMarginBps: { min: 0, max: 1000, unit: "bps" },
-};
 
 export const TARGET_CEILINGS = {
   sizeUsdt: { min: 1, max: 1000, unit: "USDT" },
@@ -36,24 +25,6 @@ function checkRange(name: string, value: unknown, range: Range, errors: string[]
   if (value < range.min || value > range.max) {
     errors.push(`${name}: ${value} ${range.unit} is outside the allowed range [${range.min}, ${range.max}] ${range.unit}`);
   }
-}
-
-export function validateRiskPatch(patch: Partial<RiskConfig>): string[] {
-  const errors: string[] = [];
-  for (const [key, value] of Object.entries(patch)) {
-    if (key === "killSwitch") {
-      if (typeof value !== "boolean") errors.push("killSwitch: must be boolean");
-      continue;
-    }
-    const range = (RISK_CEILINGS as Record<string, Range | undefined>)[key];
-    if (!range) {
-      errors.push(`${key}: unknown risk parameter`);
-      continue;
-    }
-    checkRange(key, value, range, errors);
-  }
-  if (Object.keys(patch).length === 0) errors.push("no changes given");
-  return errors;
 }
 
 export function validateTargets(input: TargetsInput, current: Targets, risk: RiskConfig): string[] {

@@ -23,7 +23,8 @@ import type {
   TargetsInput,
   TradeRecord,
 } from "../../agent/types.js";
-import { validateRiskPatch, validateTargets } from "./ceilings.js";
+import { DEFAULT_RISK_CONFIG, validateRiskPatch } from "../../risk/config.js";
+import { validateTargets } from "./ceilings.js";
 
 export const DEMO_WALLET = "0x0000000000000000000000000000000000000133";
 
@@ -51,17 +52,8 @@ export interface MockOptions {
 
 const POOL_FEES_BPS = 35.1; // 0.05% + 0.30% round trip
 const BASE_SPREAD_BPS = 4404.6;
-const DEFAULT_RISK: RiskConfig = {
-  maxPositionUsdt: 100,
-  maxDailyLossUsdt: 25,
-  stopLossUsdt: 50,
-  slippageCapBps: 50,
-  cooldownSec: 30,
-  minHskReserve: 0.2,
-  maxTradesPerDay: 200,
-  safetyMarginBps: 20,
-  killSwitch: false,
-};
+// Same defaults and hard limits as the real risk guard (src/risk/config.ts).
+const DEFAULT_RISK: RiskConfig = { ...DEFAULT_RISK_CONFIG };
 const APPETITE_MARGIN: Record<RiskAppetite, number> = { low: 50, medium: 20, high: 10 };
 
 function mulberry32(seed: number): () => number {
@@ -124,7 +116,7 @@ export class MockAgentController implements AgentController {
   private timer: ReturnType<typeof setInterval> | undefined;
 
   private risk: RiskConfig = { ...DEFAULT_RISK };
-  private targets: Targets = { sizeUsdt: 50, tradeIntervalSec: 10, riskAppetite: "medium", assets: ["WHSK", "USDT"] };
+  private targets: Targets = { sizeUsdt: 25, tradeIntervalSec: 10, riskAppetite: "medium", assets: ["WHSK", "USDT"] };
   private paused = false;
   private spread: SpreadPoint[] = [];
   private decisions: DecisionRecord[] = [];
@@ -154,8 +146,10 @@ export class MockAgentController implements AgentController {
     const tickMs = opts.tickMs ?? 0;
     if (tickMs > 0) {
       this.timer = setInterval(() => {
-        this.simTime = this.now() - this.simSecPerTick * 1000; // live ticks land on wall-clock time
-        this.step(true);
+        // Live ticks land on wall-clock time; market drift scales with the real elapsed time.
+        const dtSec = Math.max(0.1, (this.now() - this.simTime) / 1000);
+        this.simTime = this.now();
+        this.step(true, dtSec, false);
       }, tickMs);
       this.timer.unref?.();
     }
@@ -226,9 +220,10 @@ export class MockAgentController implements AgentController {
   }
 
   setRiskConfig(partial: Partial<RiskConfig>, who = "api"): SetResult {
-    const errors = validateRiskPatch(partial);
-    const ok = errors.length === 0;
-    if (ok) this.risk = { ...this.risk, ...partial };
+    const v = validateRiskPatch(partial, this.risk, who);
+    const errors = v.errors;
+    const ok = v.ok;
+    if (ok) this.risk = { ...this.risk, ...v.value };
     const change: RiskConfigChange = { ts: this.iso(), who, changes: partial, ok, errors };
     this.riskChanges.push(change);
     this.emit({ type: "risk-config", ts: change.ts, config: this.getRiskConfig(), change });
@@ -349,14 +344,15 @@ export class MockAgentController implements AgentController {
     };
   }
 
-  private step(live: boolean): void {
+  private step(live: boolean, dtSec = this.simSecPerTick, advanceClock = true): void {
     this.tick++;
-    this.simTime += this.simSecPerTick * 1000;
+    if (advanceClock) this.simTime += dtSec * 1000;
+    const k = dtSec / 10; // drift parameters are calibrated per 10 s
     this.blockOffset += 5;
     const row = this.anchor();
     // External flow re-widens the gap; occasional shocks.
-    this.spreadBps += this.gaussian() * 12 + 4;
-    if (this.rand() < 0.05) this.spreadBps += 80 + this.rand() * 260;
+    this.spreadBps += this.gaussian() * 12 * Math.sqrt(k) + 4 * k;
+    if (this.rand() < 0.05 * k) this.spreadBps += 80 + this.rand() * 260;
     this.spreadBps = Math.max(0, this.spreadBps);
 
     const ts = this.iso();
@@ -449,7 +445,7 @@ export class MockAgentController implements AgentController {
     this.gasHsk += gasHsk;
     this.lastTradeSim = this.simTime;
     // Our own arbitrage closes most of the gap.
-    this.spreadBps = Math.max(0, this.spreadBps - Math.max(this.spreadBps * 0.55, 30) * Math.min(1, size / 50));
+    this.spreadBps = Math.max(0, this.spreadBps - Math.max(this.spreadBps * 0.6, 30) * Math.min(1, size / 25));
     const legs = c.legs.map((l, i) => {
       const realized = Number(l.amountOut) * (slipped && i === 1 ? 1 - 0.01 : 1);
       return {

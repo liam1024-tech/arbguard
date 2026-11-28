@@ -157,7 +157,8 @@ export function executeIntent(ctrl: AgentController, intent: Intent, who = "chat
       ctrl.killSwitch(intent.on, who);
       const on = ctrl.getRiskConfig().killSwitch;
       const ok = on === intent.on;
-      return echo("killSwitch", `kill switch ${intent.on ? "ON" : "OFF"}`, { ok, errors: ok ? [] : [`kill switch is ${on ? "ON" : "OFF"}`] });
+      const why = !intent.on && on ? "chat may not release the kill switch; use the Release button on the dashboard (or POST /api/kill-switch)" : `kill switch is ${on ? "ON" : "OFF"}`;
+      return echo("killSwitch", `kill switch ${intent.on ? "ON" : "OFF"}`, { ok, errors: ok ? [] : [why] });
     }
   }
 }

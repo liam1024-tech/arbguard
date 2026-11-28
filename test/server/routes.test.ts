@@ -117,6 +117,15 @@ describe("dashboard server routes", () => {
     expect(r.body.reply).toMatch(/kill switch is still ON/);
   });
 
+  it("chat can engage but not release the kill switch; the dashboard route can release it", async () => {
+    await post("/api/chat", { message: "kill switch on" });
+    const off = await post("/api/chat", { message: "kill switch off" });
+    expect(off.body.actions[0]).toMatchObject({ kind: "killSwitch", ok: false });
+    expect(off.body.actions[0].errors[0]).toMatch(/chat may not release/);
+    expect(ctrl.getRiskConfig().killSwitch).toBe(true);
+    expect((await post("/api/kill-switch", { on: false })).body.killSwitch).toBe(false);
+  });
+
   it("rejects bad bodies, unknown routes and cross-origin posts", async () => {
     expect((await post("/api/chat", "{not json")).status).toBe(400);
     expect((await post("/api/chat", { message: "" })).status).toBe(400);

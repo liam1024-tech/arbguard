@@ -142,12 +142,12 @@ export function createDashboardServer(opts: ServerOptions): Server {
         });
       case "POST /api/risk": {
         const body = asObject(await readJson(req));
-        const result = ctrl.setRiskConfig(body as Partial<RiskConfig>, "api");
+        const result = ctrl.setRiskConfig(body as Partial<RiskConfig>, "dashboard");
         return send(res, result.ok ? 200 : 422, { ...result, config: ctrl.getRiskConfig() });
       }
       case "POST /api/targets": {
         const body = asObject(await readJson(req));
-        const result = ctrl.setTargets(body as TargetsInput, "api");
+        const result = ctrl.setTargets(body as TargetsInput, "dashboard");
         return send(res, result.ok ? 200 : 422, { ...result, targets: ctrl.getStatus().targets });
       }
       case "POST /api/pause":
@@ -159,7 +159,7 @@ export function createDashboardServer(opts: ServerOptions): Server {
       case "POST /api/kill-switch": {
         const body = asObject(await readJson(req));
         if (typeof body.on !== "boolean") throw new HttpError(400, "on must be boolean");
-        ctrl.killSwitch(body.on, "api");
+        ctrl.killSwitch(body.on, "dashboard");
         return send(res, 200, { ok: ctrl.getRiskConfig().killSwitch === body.on, killSwitch: ctrl.getRiskConfig().killSwitch });
       }
       case "POST /api/chat": {
