@@ -1,0 +1,38 @@
+flowchart TB
+    POOLS[("HSKSwap WHSK/USDT pools<br/>0.05% and 0.30% · QuoterV2<br/>HSK Chain TESTNET, chain id 133")]
+    W["Watcher<br/>pool mids + two-leg loop quotes<br/>several sizes, both directions"]
+    S["Signal engine (pure function)<br/>FIRE only if edge &gt; fees + slippage + gas + margin"]
+    G{{"RISK GUARD (pure, independent of the signal)<br/>kill switch · chain 133 · pending inventory · stop-loss<br/>daily loss · max position · slippage cap · cooldown<br/>trades/day · stale quote · balances + HSK reserve"}}
+    X["Executor<br/>eth_call-simulate every step, then send<br/>wrap → approve → leg 1 → approve → leg 2"]
+    R[("HSKSwap SwapRouter02<br/>(live only: ARBGUARD_LIVE=1 and chain 133)")]
+    B["BLOCKED<br/>violated rules recorded · nothing sent"]
+
+    DL[("data/decisions.jsonl<br/>every FIRE / SKIP with inputs,<br/>thresholds, reason, risk verdict")]
+    TL[("data/trades.jsonl<br/>every leg: tx hash, minOut,<br/>expected / realized out, gas")]
+    RC[("data/risk-config.json<br/>validated against HARD_LIMITS<br/>+ risk-config-changes.jsonl audit")]
+    UI["Dashboard + chat (HTTP API, SSE)<br/>parser or LLM → same controller methods"]
+
+    POOLS --> W --> S
+    S -- "FIRE" --> G
+    S -- "SKIP" --> DL
+    G -- "approved" --> X
+    G -- "any violation" --> B
+    B --> DL
+    G -- "approved" --> DL
+    X --> R
+    X --> TL
+    RC -. "limits" .-> G
+    UI -- "set limits · pause · kill switch" --> RC
+    DL --> UI
+    TL --> UI
+
+    classDef guard fill:#7f1d1d,stroke:#f87171,stroke-width:4px,color:#ffffff;
+    classDef block fill:#fee2e2,stroke:#b91c1c,stroke-width:2px,color:#7f1d1d;
+    classDef log fill:#e2e8f0,stroke:#475569,color:#0f172a;
+    classDef chain fill:#d1fae5,stroke:#047857,color:#064e3b;
+    classDef step fill:#ffffff,stroke:#334155,color:#0f172a;
+    class G guard;
+    class B block;
+    class DL,TL,RC log;
+    class POOLS,R chain;
+    class W,S,X,UI step;
