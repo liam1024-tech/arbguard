@@ -97,7 +97,7 @@ export class LineChart {
     let lo = Math.min(...all);
     let hi = Math.max(...all);
     const posLo = Math.max(1, Math.min(...all.filter((v) => v > 0)));
-    const log = d.scale === "log" || (d.scale === "auto" && lo >= 0 && hi / posLo > 25);
+    const log = d.scale === "log" || (d.scale === "auto" && lo >= 0 && hi / posLo > 10);
     let ticks: number[];
     if (log) {
       lo = Math.max(1, posLo * 0.8);

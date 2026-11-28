@@ -269,13 +269,20 @@ function renderDecisions(): void {
     .join("");
 }
 
-function legCell(trade: TradeRecord, i: number): string {
-  const leg = trade.legs[i];
-  if (!leg) return "–";
-  const url = txUrl(leg.txHash);
+function legsCell(trade: TradeRecord): string {
   const demo = trade.note?.startsWith("DEMO") ?? false;
-  const hash = leg.txHash ? (url ? `<a href="${url}" target="_blank" rel="noopener noreferrer" title="${demo ? "DEMO: synthetic hash, not on chain" : "Open in HSK testnet explorer"}">${shortHash(leg.txHash)} ↗</a>` : escapeHtml(shortHash(leg.txHash))) : `<span class="muted">no tx</span>`;
-  return `<div class="leg"><span class="leg-step">${escapeHtml(leg.step)}</span><span class="leg-link">${hash}${demo ? `<span class="tag">demo</span>` : ""}</span></div>`;
+  const items = trade.legs.map((leg) => {
+    const url = txUrl(leg.txHash);
+    const title = demo ? "DEMO: synthetic hash, not on chain" : "Open in HSK testnet explorer";
+    const hash = leg.txHash
+      ? url
+        ? `<a href="${url}" target="_blank" rel="noopener noreferrer" title="${title}">${shortHash(leg.txHash)} ↗</a>`
+        : escapeHtml(shortHash(leg.txHash))
+      : `<span class="muted">no tx</span>`;
+    const st = leg.status === "confirmed" || leg.status === "simulated" ? "" : ` <span class="leg-bad">${escapeHtml(leg.status)}</span>`;
+    return `<li><span class="leg-step">${escapeHtml(leg.step)}</span>${hash}${demo && leg.txHash ? `<span class="tag">demo</span>` : ""}${st}</li>`;
+  });
+  return items.length ? `<ul class="legs">${items.join("")}</ul>` : "–";
 }
 
 function renderTrades(): void {
@@ -284,12 +291,13 @@ function renderTrades(): void {
     rows
       .map((t) => {
         const p = Number(t.profitUsdt);
-        return `<tr><td class="mono">${fmtTime(t.ts)}</td><td>${t.direction === "USDT_FIRST" ? "USDT → WHSK → USDT" : "WHSK → USDT → WHSK"}</td>
-        <td class="r mono">${fmtNum(t.size, 0)}</td><td><span class="pill pill-${t.status}">${t.status}</span></td>
+        const unit = t.direction === "USDT_FIRST" ? "USDT" : "WHSK";
+        return `<tr><td class="mono">${fmtTime(t.ts)}</td><td>${t.direction === "USDT_FIRST" ? "USDT → WHSK → USDT" : "WHSK → USDT → WHSK"}<div class="muted small">${escapeHtml(t.mode)}</div></td>
+        <td class="r mono">${fmtNum(t.size, unit === "USDT" ? 2 : 4)} <span class="muted">${unit}</span></td><td><span class="pill pill-${t.status}">${t.status}</span></td>
         <td class="r mono ${p >= 0 ? "pos" : "neg"}">${fmtSigned(p, 4)}</td><td class="r mono muted">${fmtNum(t.gasCostHsk, 5)}</td>
-        <td>${legCell(t, 0)}</td><td>${legCell(t, 1)}</td></tr>`;
+        <td>${legsCell(t)}</td></tr>`;
       })
-      .join("") || `<tr><td colspan="8" class="empty">No trades yet.</td></tr>`;
+      .join("") || `<tr><td colspan="7" class="empty">No trades yet.</td></tr>`;
 }
 
 // ---------- chat ----------

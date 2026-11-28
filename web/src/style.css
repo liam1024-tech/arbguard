@@ -160,6 +160,11 @@ h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .neg { color: var(--critical-text); }
 .leg { display: flex; flex-direction: column; gap: 1px; font-size: 12px; }
 .leg-link { display: flex; align-items: center; gap: 6px; }
+.legs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.legs li { display: grid; grid-template-columns: 170px max-content max-content max-content; align-items: baseline; gap: 8px; white-space: nowrap; }
+.legs a { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.legs .leg-step { overflow: hidden; text-overflow: ellipsis; }
+.leg-bad { color: var(--serious); font-size: 11px; }
 .leg a { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .leg-step { color: var(--muted); font-size: 11px; }
 .tag { font-size: 10px; color: var(--warning); border: 1px dashed rgba(250, 178, 25, 0.6); border-radius: 4px; padding: 0 4px; width: fit-content; }
