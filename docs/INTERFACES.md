@@ -114,3 +114,45 @@ toJsonLine(value) / toJsonSafe(value)                         // bigint -> strin
   tolerance; cap size by `initializedTicksCrossed` and pool liquidity; call `assertTestnet()`.
 - Executor: SwapRouter02 `exactInputSingle` (no `deadline` field in the struct for SwapRouter02; use `multicall(deadline, data)`).
   Approve USDT/WHSK to SwapRouter02 first.
+
+# Phase 2: signal, risk, executor, agent
+
+## `src/agent/types.ts` (dashboard/chat contract, plain JSON)
+
+`AgentController { getStatus(); getSpreadHistory(n); getDecisions(n); getTrades(n); getRiskConfig();
+setRiskConfig(partial, who?) -> {ok, errors[]}; setTargets({sizeUsdt?, tradeIntervalSec?, riskAppetite?, assets?}, who?);
+pause(); resume(); killSwitch(on, who?); subscribe(handler) -> unsubscribe }`. Amounts are human decimal strings.
+Real implementation: `createAgent({ forceDryRun? })` in `src/agent/index.ts` -> `{ agent, mode, stateOverride, release }`
+(`agent.start(ms?)`, `agent.stop()`, `agent.tick()`, `agent.resolveInventory()`). One agent per data dir (`data/agent.lock`).
+`who` strings starting with `chat` may engage but never release the kill switch.
+
+## Loops (`src/lib/loop.ts`, `src/watcher/loops.ts`)
+
+`LoopDirection = "USDT_FIRST" | "WHSK_FIRST"`. WHSK_FIRST sells WHSK on the rich pool and buys it back on the cheap pool
+(works with HSK-only funding). `getLoopSnapshot(client, {minSizeUsdt, maxSizeUsdt, directions?})` -> per direction a
+geometric-grid + ternary size search maximising net profit. `LoopEdge.sizeUsdt` = USDT spent (USDT_FIRST) or USDT
+received on leg 1 (WHSK_FIRST). Gas includes 2x21k intrinsic + 2 approvals (`DEFAULT_EXTRA_GAS_UNITS`).
+
+## Signal (`src/signal`)
+
+`evaluateSignal(snapshot, cfg) -> { record: DecisionRecord, chosen? }` (pure). FIRE iff, for some size within caps,
+`preFeeBps > poolFeesBps + slippageAllowanceBps + gasBps + safetyMarginBps` and net profit > 0; picks max profit.
+`preFeeBps` = quoted loop edge with LP fees added back, so fees are charged once. Every decision -> `data/decisions.jsonl`.
+
+## Risk (`src/risk`)
+
+`checkTrade(proposal, state, config) -> { approved, violations[{rule,message}], stopLossTriggered, wrapAmount }` (pure).
+Rules: INVALID_INPUT, KILL_SWITCH, CHAIN (!=133), PENDING_INVENTORY, STOP_LOSS, DAILY_LOSS, DAILY_LOSS_HEADROOM (worst case
+at minOut + gas), MAX_POSITION, SLIPPAGE_CAP (per-leg minOut), COOLDOWN, MAX_TRADES, STALE_QUOTE (>30s), BALANCE_START,
+BALANCE_GAS (HSK reserve after wrap). `RiskConfigStore` validates against `HARD_LIMITS` (all-or-nothing), persists
+`data/risk-config.json`, logs every attempt to `data/risk-config-changes.jsonl`; a tampered file loads defaults with the
+kill switch ON.
+
+## Executor (`src/executor`)
+
+`Executor.runLoop(plan)`: [wrap] -> approve(exact) -> leg 1 -> approve(exact) -> leg 2, each step `eth_call`-simulated
+before sending; `amountOutMinimum` from a fresh quote and the slippage cap; deadline via `multicall(deadline, data)`.
+Leg-2 failure: retry with fresh quotes, then unwind on the leg-1 pool if the loss is <= `unwindMaxLossBps` (300), else
+status `partial` + `pendingInventory`. Dry-run (default) never sends and uses `eth_call` state overrides (WHSK
+balance/allowance slots 0/1, USDT 4/5; the testnet RPC supports them), else quote-only. Live only if `ARBGUARD_LIVE=1` and
+chain id 133. Trades -> `data/trades.jsonl`. `ChainPort` abstracts the chain (mocked in tests).

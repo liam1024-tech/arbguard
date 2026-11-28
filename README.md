@@ -37,6 +37,11 @@ Funding: the faucet at https://faucet.hsk.xyz (redirects to faucet.hskchain.net)
 | `npm run verify:addresses` | Re-verify configured addresses on-chain |
 | `npm run activity` | Recent Swap events; flags txs hitting both pools (competing arbitrage) |
 | `npm run wallet:new` / `wallet:balance` | Create fresh testnet wallet / show balances |
+| `npm run agent:dry` | Agent loop, simulation only, live testnet quotes (`AGENT_DURATION_SEC`, default 180) |
+| `npm run agent` | Agent loop; live only if `ARBGUARD_LIVE=1` and chain id 133, else dry-run |
+| `npm run loops` | Both loop directions with best-size search at the latest block |
+| `npm run executor:dry` | One simulated loop via state overrides (`DIRECTION`, `SIZE`) |
+| `npm run probe:rpc` | Check state-override support and token storage slots |
 
 Watcher env vars: `WATCH_INTERVAL_MS` (default 10000), `WATCH_SIZES_USDT` (default `1,10,100,1000`),
 `WATCH_LOG_PATH` (default `data/spread-log.jsonl`), `WATCH_MAX_ITERATIONS` (optional).
