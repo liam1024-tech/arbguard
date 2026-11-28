@@ -5,3 +5,4 @@ data/*.jsonl
 data/risk-config.json
 data/*.tmp
 web/dist/
+data/agent.lock

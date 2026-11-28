@@ -11,11 +11,13 @@ import { RiskConfigStore } from "../risk/store.js";
 import { DecisionLog, DEFAULT_DECISIONS_PATH } from "../signal/log.js";
 import { getLoopSnapshot } from "../watcher/loops.js";
 import { Agent } from "./controller.js";
+import { acquireAgentLock } from "./lock.js";
 import type { TargetsInput } from "./types.js";
 
 export * from "./types.js";
 export * from "./controller.js";
 export * from "./pnl.js";
+export * from "./lock.js";
 
 export interface CreateAgentOptions {
   readonly forceDryRun?: boolean;
@@ -30,6 +32,8 @@ export interface CreatedAgent {
   readonly agent: Agent;
   readonly mode: Mode;
   readonly stateOverride: boolean;
+  /** Releases the single-instance lock (also released on process exit). */
+  readonly release: () => void;
 }
 
 export async function createAgent(opts: CreateAgentOptions = {}): Promise<CreatedAgent> {
@@ -42,6 +46,7 @@ export async function createAgent(opts: CreateAgentOptions = {}): Promise<Create
   const port = viemChainPort(client, account, mode === "live" ? getWalletClient() : undefined);
   const stateOverride = await probeStateOverride(port);
   const dir = opts.dataDir ?? "data";
+  const release = acquireAgentLock(`${dir}/agent.lock`);
   const tradeLog = new TradeLog(dir === "data" ? DEFAULT_TRADES_PATH : `${dir}/trades.jsonl`);
   const decisionLog = new DecisionLog(dir === "data" ? DEFAULT_DECISIONS_PATH : `${dir}/decisions.jsonl`);
   const riskStore = new RiskConfigStore({ path: `${dir}/risk-config.json`, changesPath: `${dir}/risk-config-changes.jsonl` });
@@ -59,5 +64,6 @@ export async function createAgent(opts: CreateAgentOptions = {}): Promise<Create
     virtualStart: { hsk: toUnits(v.hsk ?? "1", 18), whsk: toUnits(v.whsk ?? "0", 18), usdt: toUnits(v.usdt ?? "0", 18) },
     ...(opts.targets ? { targets: opts.targets } : {}),
   });
-  return { agent, mode, stateOverride };
+  await agent.init();
+  return { agent, mode, stateOverride, release };
 }
