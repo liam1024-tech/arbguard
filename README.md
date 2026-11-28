@@ -319,13 +319,13 @@ labels it **DEMO DATA**, and its tx hashes are marked as synthetic.
 ### 2. Real agent, dry-run (live testnet quotes, nothing sent)
 
 ```bash
-npm run wallet:new           # creates .env with a fresh testnet key (prints the address only)
 npm run agent:dry            # CLI loop for AGENT_DURATION_SEC (default 180 s) + decision-trail summary
 # or with the dashboard:
 ARBGUARD_CONTROLLER=real npm run dashboard
 ```
 
-Dry-run trades a virtual portfolio (default 1 HSK). Every step is simulated with `eth_call` state overrides against
+Dry-run needs no private key. It simulates from the `PRIVATE_KEY` address if one is set, otherwise from
+`ARBGUARD_DRY_RUN_ADDRESS`, otherwise from a placeholder address. It trades a virtual portfolio (default 1 HSK). Every step is simulated with `eth_call` state overrides against
 live pool state, and no wallet client is ever created. The risk config persists per data directory, so if
 `data/risk-config.json` has the kill switch engaged, every FIRE will show as BLOCKED. Use `ARBGUARD_DATA_DIR`
 (dashboard) or `AGENT_DATA_DIR` (CLI) to point at a fresh directory.
@@ -333,6 +333,7 @@ live pool state, and no wallet client is ever created. The risk config persists 
 ### 3. Live on testnet (sends real testnet transactions)
 
 ```bash
+npm run wallet:new           # creates .env with a fresh testnet key (prints the address only)
 npm run wallet:balance       # fund the address first: https://faucet.hsk.xyz (1 HSK / 24h, reCAPTCHA)
 ARBGUARD_LIVE=1 npm run agent
 # or: ARBGUARD_CONTROLLER=real ARBGUARD_LIVE=1 npm run dashboard
@@ -345,8 +346,9 @@ done for the live proof.
 ### 4. Docker / hosted demo
 
 `Dockerfile` and `docker-compose.yml` run the dashboard with the real controller in **dry-run** (`ARBGUARD_LIVE` is
-not set), bound to `0.0.0.0:8787`, with `./data` mounted. If the server is reachable beyond localhost, set
-`ARBGUARD_API_TOKEN` so mutating routes require a bearer token. Hosting details are in
+not set) and `./data` mounted. On a non-loopback host the server is a public read-only viewer that refuses every
+POST, unless `ARBGUARD_API_TOKEN` (at least 16 characters) is set. The real controller refuses to start on a
+non-loopback host without a token. The rules live in `src/server/security.ts`, and hosting details are in
 [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Tests
@@ -419,16 +421,18 @@ Agent CLI env: `AGENT_INTERVAL_SEC` (15), `AGENT_SIZE_USDT` (50), `DRY_START_HSK
 | `ARBGUARD_CONTROLLER` | `mock` | `mock` = DEMO DATA replay; `real` = the real agent (dry-run unless `ARBGUARD_LIVE=1`) |
 | `ARBGUARD_LIVE` | unset | `1` lets the real controller send testnet transactions (chain 133 enforced) |
 | `ARBGUARD_DATA_DIR` | `data` | Real controller: where decision/trade/risk logs live |
+| `ARBGUARD_DRY_RUN_ADDRESS` | unset | Dry-run "from" address when no `PRIVATE_KEY` is set |
 | `ARBGUARD_HOST` / `ARBGUARD_PORT` | `127.0.0.1` / `8787` | Bind address (localhost by default) |
-| `ARBGUARD_API_TOKEN` | unset | If set, mutating routes require `Authorization: Bearer <token>` |
+| `ARBGUARD_API_TOKEN` | unset | If set (≥ 16 chars), every POST requires `Authorization: Bearer <token>` |
+| `ARBGUARD_READ_ONLY` | unset | `1` refuses every POST (pure viewer), even with a token |
 | `MOCK_TICK_MS` / `MOCK_SPREAD_LOG` | `2000` / `data/spread-log.jsonl` | Mock replay speed / source |
 | `ANTHROPIC_API_KEY` | unset | Enables the Claude chat layer; without it the deterministic parser is used |
 
 ### HTTP API
 
-`GET /api/{meta,status,spread?n,decisions?n,trades?n,risk,snapshot}`, `GET /api/events` (SSE stream of
-`AgentEvent`s), `POST /api/{risk,targets,pause,resume,kill-switch,chat}`. Cross-origin POSTs are refused. Full
-contracts are in [docs/INTERFACES.md](docs/INTERFACES.md).
+`GET /healthz`, `GET /api/{health,meta,status,spread?n,decisions?n,trades?n,risk,risk/changes,snapshot}`,
+`GET /api/events` (SSE stream of `AgentEvent`s), `POST /api/{risk,targets,pause,resume,kill-switch,chat}`.
+Cross-origin POSTs are refused. Full contracts are in [docs/INTERFACES.md](docs/INTERFACES.md).
 
 ### Layout
 
