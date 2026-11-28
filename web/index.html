@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ArbGuard · HSK Chain Testnet</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 4 7v8c0 7.5 5 13 12 15 7-2 12-7.5 12-15V7z' fill='%233987e5'/></svg>" />
+  </head>
+  <body>
+    <div id="demo-banner" class="demo-banner" hidden>
+      DEMO DATA: mock controller replaying <code>data/spread-log.jsonl</code> with synthesized movement. Decisions, trades and tx hashes are simulated, nothing is on chain.
+    </div>
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><path d="M16 2 4 7v8c0 7.5 5 13 12 15 7-2 12-7.5 12-15V7z" fill="#3987e5" /><path d="m10 16 4 4 8-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <span class="brand-name">ArbGuard</span>
+        <span class="brand-sub">HSKSwap WHSK/USDT · 0.05% ⇄ 0.30%</span>
+      </div>
+      <div class="badges">
+        <span class="badge badge-testnet" title="HSK Chain testnet only">TESTNET · chain <span id="chain-id">133</span></span>
+        <span id="badge-demo" class="badge badge-demo" hidden>DEMO DATA</span>
+        <span id="badge-mode" class="badge badge-outline">dry-run</span>
+        <span id="badge-state" class="badge badge-state">connecting…</span>
+      </div>
+      <div class="meta">
+        <span>block <b id="last-block">–</b></span>
+        <span>updated <b id="last-update">–</b></span>
+        <span class="conn" id="conn"><i></i><span>offline</span></span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="kpis" id="kpis"></section>
+
+      <section class="card chart-card">
+        <div class="card-head">
+          <div>
+            <h2>Pool prices &amp; spread</h2>
+            <p class="sub">Mid price per pool (USDT per WHSK) and the mid spread between them, with the required edge for a trade.</p>
+          </div>
+          <div class="seg" id="window-seg">
+            <button data-n="60">10m</button><button data-n="180" class="on">30m</button><button data-n="360">1h</button>
+          </div>
+        </div>
+        <div class="legend" id="legend-prices"></div>
+        <div id="chart-prices" class="chart-box small"></div>
+        <div class="legend" id="legend-spread"></div>
+        <div id="chart-spread" class="chart-box"></div>
+      </section>
+
+      <aside class="side">
+        <section class="card">
+          <div class="card-head"><h2>Positions &amp; balances</h2><span class="sub mono" id="wallet">–</span></div>
+          <table class="tbl positions"><thead><tr><th>Asset</th><th class="r">Amount</th><th class="r">Value (USDT)</th></tr></thead><tbody id="positions"></tbody></table>
+        </section>
+
+        <section class="card risk-card">
+          <div class="card-head">
+            <h2>Risk guard</h2>
+            <div class="risk-actions">
+              <button id="btn-pause" class="btn">Pause</button>
+              <button id="btn-kill" class="btn btn-danger">Kill switch</button>
+            </div>
+          </div>
+          <div id="kill-state" class="kill-state"></div>
+          <dl class="limits" id="limits"></dl>
+          <div class="last-change" id="last-change"></div>
+        </section>
+
+        <section class="card chat-card">
+          <div class="card-head"><h2>Operator chat</h2><span class="sub" id="chat-mode">command parser</span></div>
+          <div class="chat-log" id="chat-log"></div>
+          <div class="chips" id="chips"></div>
+          <form class="chat-form" id="chat-form" autocomplete="off">
+            <input id="chat-input" placeholder="e.g. set slippage cap to 30 bps" maxlength="500" />
+            <button class="btn btn-primary" type="submit">Send</button>
+          </form>
+        </section>
+      </aside>
+
+      <section class="card decisions-card">
+        <div class="card-head">
+          <div><h2>Decision trail</h2><p class="sub">Every tick: verdict, reason, and the inputs it was based on. Click a row to expand.</p></div>
+          <div class="seg" id="verdict-seg"><button data-v="ALL" class="on">All</button><button data-v="FIRE">Fire</button><button data-v="SKIP">Skip</button></div>
+        </div>
+        <div class="scroll">
+          <table class="tbl decisions">
+            <thead><tr><th>Time</th><th>Block</th><th>Verdict</th><th class="r">Spread</th><th class="r">Required</th><th class="r">Net edge</th><th class="r">Size</th><th>Reason</th></tr></thead>
+            <tbody id="decisions"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card trades-card">
+        <div class="card-head"><div><h2>Trade log</h2><p class="sub">Each loop is two swaps. Tx hashes link to the HSK testnet explorer.</p></div></div>
+        <div class="scroll">
+          <table class="tbl trades">
+            <thead><tr><th>Time</th><th>Direction</th><th class="r">Size</th><th>Status</th><th class="r">Profit (USDT)</th><th class="r">Gas (HSK)</th><th>Leg 1</th><th>Leg 2</th></tr></thead>
+            <tbody id="trades"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
