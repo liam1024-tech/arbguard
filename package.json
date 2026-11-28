@@ -6,13 +6,14 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "watch": "tsx src/watcher/cli.ts",
+    "watch": "tsc -p tsconfig.json --watch --noEmit",
     "test:watch": "vitest",
     "test:live": "LIVE_TESTS=1 vitest run test/live",
     "verify:addresses": "tsx scripts/verify-addresses.ts",
     "wallet:new": "tsx scripts/new-wallet.ts",
     "wallet:balance": "tsx scripts/balance.ts",
-    "analyze": "tsx scripts/analyze-log.ts"
+    "analyze": "tsx scripts/analyze-log.ts",
+    "watcher": "tsx src/watcher/cli.ts"
   },
   "keywords": [],
   "author": "",
