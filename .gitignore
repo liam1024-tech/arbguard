@@ -2,3 +2,5 @@ node_modules/
 dist/
 .env
 data/*.jsonl
+data/risk-config.json
+data/*.tmp
