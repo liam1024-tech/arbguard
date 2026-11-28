@@ -1,0 +1,15 @@
+services:
+  arbguard:
+    build: .
+    ports:
+      - "8787:8787"
+    env_file:
+      - .env
+    environment:
+      ARBGUARD_HOST: "0.0.0.0"
+      ARBGUARD_PORT: "8787"
+      ARBGUARD_CONTROLLER: "real"
+      # ARBGUARD_LIVE stays unset -> dry-run against live testnet data.
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
