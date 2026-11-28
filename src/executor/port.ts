@@ -13,6 +13,8 @@ export interface ReceiptLike {
   readonly status: "success" | "reverted";
   readonly gasUsed: bigint;
   readonly effectiveGasPrice: bigint;
+  /** OP-stack L1 data fee (wei), charged on top of gasUsed * effectiveGasPrice. */
+  readonly l1Fee?: bigint;
   readonly logs: readonly LogLike[];
 }
 
@@ -83,8 +85,20 @@ export function viemChainPort(client: PC, account: Address, wallet?: WC): ChainP
     };
     port.waitReceipt = async (hash) => {
       const r = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });
-      return { status: r.status, gasUsed: r.gasUsed, effectiveGasPrice: r.effectiveGasPrice, logs: r.logs };
+      return { status: r.status, gasUsed: r.gasUsed, effectiveGasPrice: r.effectiveGasPrice, l1Fee: parseL1Fee(r), logs: r.logs };
     };
   }
   return port;
+}
+
+/**
+ * HSK Chain is OP-stack: receipts carry an `l1Fee` (hex string; viem's default formatter leaves it raw).
+ * The wallet pays it on top of gasUsed * effectiveGasPrice, so it must be part of the realised gas cost.
+ */
+export function parseL1Fee(receipt: unknown): bigint {
+  const v = (receipt as { l1Fee?: unknown } | null)?.l1Fee;
+  if (typeof v === "bigint") return v >= 0n ? v : 0n;
+  if (typeof v === "string" && /^(0x[0-9a-fA-F]+|[0-9]+)$/.test(v)) return BigInt(v);
+  if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) return BigInt(v);
+  return 0n;
 }

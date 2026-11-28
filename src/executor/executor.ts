@@ -157,7 +157,7 @@ export class Executor {
     }
     try {
       const r = await this.port.waitReceipt!(hash);
-      const cost = r.gasUsed * r.effectiveGasPrice;
+      const cost = r.gasUsed * r.effectiveGasPrice + (r.l1Fee ?? 0n);
       if (r.status !== "success") return { ok: false, txHash: hash, realizedOut: null, gasUsed: r.gasUsed, gasCostWei: cost, status: "reverted", error: "tx reverted" };
       const out = swapOut ? sumTransfersTo(r.logs, swapOut, this.port.account) : null;
       return { ok: true, txHash: hash, realizedOut: out, gasUsed: r.gasUsed, gasCostWei: cost, status: "confirmed" };

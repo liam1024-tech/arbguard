@@ -19,6 +19,7 @@ import {
   buildSwapTx,
   Executor,
   probeStateOverride,
+  parseL1Fee,
   resolveMode,
   sumTransfersTo,
   swapRouter02Abi,
@@ -54,6 +55,8 @@ interface MockOpts {
   allowance?: bigint;
   live?: boolean;
   overrides?: boolean;
+  /** OP-stack L1 data fee per receipt (wei). */
+  l1Fee?: bigint;
 }
 
 function classify(tx: TxRequest): { kind: string; args?: unknown } {
@@ -125,7 +128,7 @@ function mockPort(o: MockOpts = {}) {
           data: encodeAbiParameters([{ type: "uint256" }], [realized]),
         });
       }
-      receipts.set(hash, { status: "success", gasUsed: 100_000n, effectiveGasPrice: 1_000_000_000n, logs });
+      receipts.set(hash, { status: "success", gasUsed: 100_000n, effectiveGasPrice: 1_000_000_000n, ...(o.l1Fee !== undefined ? { l1Fee: o.l1Fee } : {}), logs });
       return hash;
     };
     port.waitReceipt = async (h) => receipts.get(h)!;
@@ -286,6 +289,22 @@ describe("Executor live (mock wallet)", () => {
     // leg2 spends the realized (not quoted) leg1 output
     expect(r.record.legs.find((l) => l.step.startsWith("leg2"))!.amountIn).toBe("38.961");
     expect(r.record.gasCostHsk).toBe("0.0005");
+  });
+
+  it("includes the OP-stack L1 data fee from receipts in the gas cost", async () => {
+    const { port } = mockPort({ live: true, l1Fee: 1_000_000_000n });
+    const r = await new Executor({ port, mode: "live", stateOverride: true, now: () => NOW }).runLoop(PLAN);
+    expect(r.record.status).toBe("confirmed");
+    expect(r.record.gasCostHsk).toBe("0.000500005"); // 5 * (100k gas * 1 gwei + 1 gwei L1 fee)
+    expect(r.gasCostWei).toBe(5n * (100_000n * 1_000_000_000n + 1_000_000_000n));
+  });
+
+  it("parseL1Fee accepts hex/bigint receipts and ignores junk", () => {
+    expect(parseL1Fee({ l1Fee: "0x10cb8dd1f" })).toBe(4508409119n);
+    expect(parseL1Fee({ l1Fee: 7n })).toBe(7n);
+    expect(parseL1Fee({})).toBe(0n);
+    expect(parseL1Fee({ l1Fee: "nope" })).toBe(0n);
+    expect(parseL1Fee(null)).toBe(0n);
   });
 
   it("skips approval when allowance already covers the amount", async () => {

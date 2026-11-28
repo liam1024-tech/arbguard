@@ -87,3 +87,4 @@ switch but not release it (dashboard button / `POST /api/kill-switch` only).
 ![dashboard (mock, DEMO DATA)](docs/screenshots/dashboard.png)
 
 Real agent in dry-run against testnet: `docs/screenshots/dashboard-real-dryrun.png`.
+Real agent LIVE on testnet (one confirmed loop, kill switch engaged afterwards): `docs/screenshots/live-dashboard.png`, `docs/screenshots/live-trade-log.png`.
