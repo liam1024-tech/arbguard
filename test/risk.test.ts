@@ -276,3 +276,13 @@ describe("RiskConfigStore", () => {
     expect(s.set({ cooldownSec: 20 }, "" as string).ok).toBe(true);
   });
 });
+
+describe("checkTrade exposure", () => {
+  it("WHSK-first exposure is the USDT received on leg 1 when that exceeds the conservative value", () => {
+    const p = proposal({ usdtPerWhskMax: 1 }); // a lying low price cannot shrink exposure below leg-1 output
+    const exp1 = 60n * E18;
+    const v = checkTrade({ ...p, legs: [{ expectedOut: exp1, minOut: minOutFor(exp1, 50) }, p.legs[1]] }, state(), CFG);
+    expect(v.sizeUsdt).toBe(60);
+    expect(rules(v)).toContain("MAX_POSITION");
+  });
+});

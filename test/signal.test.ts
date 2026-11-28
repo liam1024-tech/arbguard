@@ -17,9 +17,11 @@ const CFG: SignalConfig = {
 describe("evaluateSignal", () => {
   it("fires on a large edge and picks the most profitable passing size", () => {
     const qs = [makeLoopQuote("WHSK_FIRST", "0.1", 1.4), makeLoopQuote("WHSK_FIRST", "1", 1.35), makeLoopQuote("WHSK_FIRST", "1.4", 1.3)];
-    const { record, chosen } = evaluateSignal(makeSnapshot([makeSearch("WHSK_FIRST", qs)]), CFG);
+    const { record, chosen } = evaluateSignal(makeSnapshot([makeSearch("WHSK_FIRST", qs)]), { ...CFG, maxSizeUsdt: 120 });
     expect(record.verdict).toBe("FIRE");
-    expect(chosen?.edge.amountIn).toBe(qs[2]!.edge.amountIn); // 1.4 WHSK ~ 92 USDT (within 100 cap)
+    expect(chosen?.edge.amountIn).toBe(qs[2]!.edge.amountIn); // 1.4 WHSK -> 109.2 USDT on leg 1 (within 120 cap)
+    // with a 100 cap the 1.4 size is excluded by its leg-1 USDT exposure
+    expect(evaluateSignal(makeSnapshot([makeSearch("WHSK_FIRST", qs)]), CFG).chosen?.edge.amountIn).toBe(qs[1]!.edge.amountIn);
     expect(record.inputs.chosen?.direction).toBe("WHSK_FIRST");
     expect(record.thresholds.requiredBps).toBeCloseTo(combinedFeeBps(500, 3000) + 150, 1);
     expect(record.block).toBe("100");

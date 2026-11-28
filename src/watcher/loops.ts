@@ -56,6 +56,8 @@ export interface SearchOptions extends LoopQuoteOptions {
   readonly maxSizeUsdt: number;
   readonly gridSteps?: number;
   readonly refineIterations?: number;
+  /** Price used to convert USDT bounds to WHSK sizes (default usdtPerWhsk). Use the leg-1 pool mid. */
+  readonly sizePriceUsdtPerWhsk?: number;
 }
 
 export interface LoopSnapshotOptions {
@@ -131,8 +133,9 @@ export async function searchBestSize(
       return null;
     }
   };
-  const min = usdtToStartUnits(opts.minSizeUsdt, direction, opts.usdtPerWhsk);
-  const max = usdtToStartUnits(Math.max(opts.maxSizeUsdt, opts.minSizeUsdt), direction, opts.usdtPerWhsk);
+  const px = opts.sizePriceUsdtPerWhsk ?? opts.usdtPerWhsk;
+  const min = usdtToStartUnits(opts.minSizeUsdt, direction, px);
+  const max = usdtToStartUnits(Math.max(opts.maxSizeUsdt, opts.minSizeUsdt), direction, px);
   const grid = geometricGrid(min, max, opts.gridSteps ?? 7);
   const results = await Promise.all(grid.map(evalAt));
   const profit = (q: LoopQuote | null) => (q ? q.edge.netProfitUsdt : -Infinity);
@@ -170,6 +173,8 @@ export async function getLoopSnapshot(client: Client, opts: LoopSnapshotOptions)
         blockNumber,
         gasPriceWei,
         usdtPerWhsk,
+        // WHSK_FIRST sells on the rich pool first: size the grid by that pool's price.
+        sizePriceUsdtPerWhsk: d === "WHSK_FIRST" ? rich.midPriceUsdtPerWhsk : usdtPerWhsk,
         minSizeUsdt: opts.minSizeUsdt,
         maxSizeUsdt: opts.maxSizeUsdt,
         ...(opts.gridSteps !== undefined ? { gridSteps: opts.gridSteps } : {}),

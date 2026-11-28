@@ -111,7 +111,10 @@ export function checkTrade(p: TradeProposal, s: RiskState, c: RiskConfig): RiskV
   }
 
   const px = p.usdtPerWhskMax;
-  const sizeUsdt = toUsdt(p.amountIn, p.direction, px);
+  // Exposure in USDT: USDT spent (USDT_FIRST) or USDT received on leg 1 (WHSK_FIRST), never below the
+  // conservative-price value of the WHSK sold.
+  const sizeUsdt =
+    p.direction === "USDT_FIRST" ? num(p.amountIn) : Math.max(num(p.legs[0].expectedOut), toUsdt(p.amountIn, p.direction, px));
   // Worst case: final leg fills at exactly minOut.
   const worstLossStart = p.amountIn - p.legs[1].minOut;
   const gasUsdt = num(p.gasCostWei) * px;

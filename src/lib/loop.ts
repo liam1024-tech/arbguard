@@ -85,7 +85,8 @@ export function computeLoopEdge(legs: LoopLegs, gasCostStart: bigint, usdtPerWhs
     preFeeBps: (ratio / keep - 1) * 1e4,
     poolFeesBps,
     gasBps: edgeBps(legs.amountIn, legs.amountIn + gasCostStart),
-    sizeUsdt: startAmountToUsdt(legs.amountIn, legs.direction, usdtPerWhsk, decimals),
+    // USDT exposure: USDT spent (USDT_FIRST) or USDT received on leg 1 (WHSK_FIRST); no mid-price estimate.
+    sizeUsdt: Number(fromUnits(legs.direction === "USDT_FIRST" ? legs.amountIn : legs.midAmount, decimals)),
     netProfitUsdt: legs.direction === "USDT_FIRST"
       ? Number(fromUnits(netProfit, decimals))
       : Number(fromUnits(netProfit, decimals)) * usdtPerWhsk,
