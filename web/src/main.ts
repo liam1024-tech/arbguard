@@ -133,7 +133,7 @@ function renderChart(): void {
     { name: "0.30% pool mid (USDT/WHSK)", color: C.orange },
   ]);
   legend("legend-spread", [
-    { name: "Mid spread (bps, log scale when wide)", color: C.blue },
+    { name: "Mid spread (bps)", color: C.blue },
     { name: "Required edge", color: C.muted, kind: "dash" },
     { name: "Trade fired", color: C.good, kind: "dot" },
   ]);
@@ -455,9 +455,16 @@ function setupControls(): void {
   $("btn-kill").addEventListener("click", async () => {
     const on = !state.risk?.killSwitch;
     if (!on && !confirm("Release the kill switch and allow trading again?")) return;
-    await sendChat(on ? "kill switch on" : "kill switch off");
+    const r = await api<{ ok: boolean; killSwitch: boolean }>("/api/kill-switch", { on });
+    state.lastChange = { ok: r.ok, text: `kill switch ${on ? "ON" : "OFF"} (dashboard)`, ts: new Date().toISOString() };
+    if (state.risk) state.risk = { ...state.risk, killSwitch: r.killSwitch };
+    renderAll();
   });
-  $("btn-pause").addEventListener("click", () => void sendChat(state.status?.paused ? "resume" : "pause"));
+  $("btn-pause").addEventListener("click", async () => {
+    await api(state.status?.paused ? "/api/resume" : "/api/pause", {});
+    state.status = await api<AgentStatus>("/api/status");
+    renderAll();
+  });
 }
 
 setupChat();

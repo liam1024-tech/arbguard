@@ -49,7 +49,7 @@ h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-name { font-weight: 700; font-size: 17px; letter-spacing: 0.01em; }
 .brand-sub { color: var(--muted); font-size: 12px; }
-.badges { display: flex; gap: 8px; align-items: center; }
+.badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .badge { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; letter-spacing: 0.03em; white-space: nowrap; }
 .badge-testnet { background: var(--warning); color: #0b0b0b; }
 .badge-demo { background: transparent; color: var(--warning); border: 1px dashed var(--warning); }
@@ -78,6 +78,10 @@ h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 @media (max-width: 1100px) {
   .layout { grid-template-columns: 1fr; grid-template-areas: "kpis" "chart" "side" "decisions" "trades"; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis > :last-child:nth-child(odd) { grid-column: span 2; }
+  .legend { margin-left: 0; }
+  .meta { margin-left: 0; }
+  .detail { grid-template-columns: 1fr; gap: 8px; }
 }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
@@ -99,7 +103,7 @@ h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .seg button + button { border-left: 1px solid var(--axis); }
 .seg button.on { background: var(--surface-2); color: var(--ink); }
 
-.legend { display: flex; gap: 16px; font-size: 12px; color: var(--ink-2); margin: 4px 0 2px 60px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink-2); margin: 4px 0 2px 60px; }
 .lg { display: inline-flex; align-items: center; gap: 6px; }
 .lg i { display: inline-block; width: 16px; height: 2px; background: var(--c); border-radius: 1px; }
 .lg i.lg-dash { background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 9px); }

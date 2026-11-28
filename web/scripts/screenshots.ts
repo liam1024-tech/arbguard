@@ -39,21 +39,29 @@ try {
   await chat(page, "set slippage cap to 0.3%");
   await chat(page, "set max daily loss to 500");
   await chat(page, "why did you skip?");
+  await page.waitForTimeout(3500); // let a few live ticks pick up the new slippage cap
   await page.locator("#decisions tr.drow").first().click();
   // hover the spread chart to show the crosshair tooltip
   const box = await page.locator("#chart-spread").boundingBox();
   if (box) await page.mouse.move(box.x + box.width * 0.72, box.y + box.height / 2);
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}/dashboard.png`, fullPage: true });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const box2 = await page.locator("#chart-spread").boundingBox();
+  if (box2) await page.mouse.move(box2.x + box2.width * 0.6, box2.y + box2.height / 2);
+  await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}/dashboard-viewport.png` });
   await page.locator(".side").screenshot({ path: `${OUT}/chat-risk-panel.png` });
   await page.locator(".decisions-card").screenshot({ path: `${OUT}/decision-trail.png` });
   await page.locator(".trades-card").screenshot({ path: `${OUT}/trade-log.png` });
 
   await chat(page, "kill switch on");
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1500);
+  await page.mouse.move(5, 5);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: `${OUT}/kill-switch-on.png` });
-  await chat(page, "kill switch off");
+  page.once("dialog", (d) => void d.accept());
+  await page.click("#btn-kill"); // release via dashboard (chat may not release it)
 
   const narrow = await browser.newPage({ viewport: { width: 420, height: 900 }, deviceScaleFactor: 2 });
   await narrow.goto(url);
