@@ -10,7 +10,7 @@ let ctrl: MockAgentController;
 let server: Server;
 let base: string;
 
-async function start(opts: { apiToken?: string } = {}): Promise<void> {
+async function start(opts: { apiToken?: string; readOnly?: boolean } = {}): Promise<void> {
   ctrl = new MockAgentController({ rows: [], historyTicks: 40, seed: 7 });
   server = createDashboardServer({ controller: ctrl, chat: new ChatService(ctrl), demo: true, heartbeatMs: 50, ...opts });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -156,10 +156,61 @@ describe("dashboard server routes", () => {
     expect((JSON.parse(frame) as AgentEvent).type).toBe("decision");
   });
 
+  it("GET /healthz reports liveness without auth", async () => {
+    const { status, body } = await get("/healthz");
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ ok: true, demo: true, chainId: 133, mode: "dry-run", readOnly: false });
+    expect((await fetch(base + "/healthz", { method: "POST" })).status).toBe(405);
+  });
+
+  it("GET /api/risk/changes lists accepted and rejected attempts, oldest first", async () => {
+    await post("/api/risk", { slippageCapBps: 25 });
+    await post("/api/risk", { maxDailyLossUsdt: 1e6 });
+    await post("/api/kill-switch", { on: true });
+    const { status, body } = await get("/api/risk/changes?n=3");
+    expect(status).toBe(200);
+    expect(body.map((c: { ok: boolean; who: string }) => [c.who, c.ok])).toEqual([
+      ["dashboard", true],
+      ["dashboard", false],
+      ["dashboard", true],
+    ]);
+    expect(body[1].errors.join()).toMatch(/maxDailyLossUsdt/);
+    expect((await get("/api/risk/changes?n=1")).body).toHaveLength(1);
+    expect((await get("/api/snapshot")).body.riskChanges).toHaveLength(3);
+  });
+
   it("serves a placeholder when the web build is missing", async () => {
     const res = await fetch(base + "/");
     expect(res.status).toBe(200);
     expect(await res.text()).toMatch(/web:build/);
+  });
+});
+
+describe("read-only public mode", () => {
+  beforeEach(() => start({ readOnly: true }));
+  afterEach(() => stop());
+
+  it("serves every GET but refuses every POST (even with a token header)", async () => {
+    for (const path of ["/api/status", "/api/risk", "/api/risk/changes", "/api/decisions", "/api/trades", "/api/snapshot", "/healthz"]) {
+      expect((await get(path)).status).toBe(200);
+    }
+    expect((await get("/api/meta")).body).toMatchObject({ readOnly: true });
+    const before = ctrl.getRiskConfig();
+    for (const [path, body] of [
+      ["/api/pause", {}],
+      ["/api/resume", {}],
+      ["/api/kill-switch", { on: true }],
+      ["/api/risk", { slippageCapBps: 20 }],
+      ["/api/targets", { sizeUsdt: 10 }],
+      ["/api/chat", { message: "kill switch on" }],
+    ] as const) {
+      const r = await post(path, body, { authorization: "Bearer whatever-token-123" });
+      expect(r.status).toBe(403);
+      expect(r.body.error).toMatch(/read-only/);
+    }
+    expect(ctrl.getRiskConfig()).toEqual(before);
+    expect(ctrl.getStatus().paused).toBe(false);
+    expect(ctrl.getRiskChanges(10)).toEqual([]);
   });
 });
 
@@ -171,5 +222,10 @@ describe("API token", () => {
     expect((await get("/api/status")).status).toBe(200);
     expect((await post("/api/pause", {})).status).toBe(401);
     expect((await post("/api/pause", {}, { authorization: "Bearer s3cret" })).status).toBe(200);
+    expect((await post("/api/pause", {}, { authorization: "Bearer s3cret-but-longer" })).status).toBe(401);
+    expect((await post("/api/pause", {}, { authorization: "s3cret" })).status).toBe(401);
+    expect((await post("/api/chat", { message: "kill switch on" })).status).toBe(401);
+    expect(ctrl.getStatus().killSwitch).toBe(false);
+    expect((await get("/api/meta")).body).toMatchObject({ authRequired: true, readOnly: false });
   });
 });

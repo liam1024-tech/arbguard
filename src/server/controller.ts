@@ -5,6 +5,7 @@
  */
 import type { AgentController } from "../agent/types.js";
 import { MockAgentController } from "./mock/mockController.js";
+import { resolveServerSecurity } from "./security.js";
 
 export interface ControllerHandle {
   controller: AgentController;
@@ -22,6 +23,8 @@ export async function createController(env: NodeJS.ProcessEnv = process.env): Pr
     return { controller: mock, demo: true, stop: () => mock.stop() };
   }
   if (kind === "real") {
+    // Defense in depth: never build a real agent for a non-loopback bind without an API token (throws).
+    resolveServerSecurity(env);
     const { createAgent } = await import("../agent/index.js");
     const { agent, mode } = await createAgent({ env, ...(env.ARBGUARD_DATA_DIR ? { dataDir: env.ARBGUARD_DATA_DIR } : {}) });
     console.log(`[server] real agent created (mode ${mode}); starting loop`);

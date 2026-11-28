@@ -1,12 +1,14 @@
 /**
- * Dashboard HTTP API + Server-Sent Events. Binds to 127.0.0.1 by default. No auth by default (localhost);
- * set ARBGUARD_API_TOKEN to require "Authorization: Bearer <token>" on every mutating route.
+ * Dashboard HTTP API + Server-Sent Events + static dashboard, all on one port. Bind/auth rules live in
+ * ./security.ts: GETs are always open; POSTs need "Authorization: Bearer <token>" when a token is set and are
+ * refused outright in read-only (public) mode. GET /healthz is a cheap liveness/readiness probe.
  */
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import type { AgentController, AgentEvent, RiskConfig, TargetsInput } from "../agent/types.js";
 import { ChatService } from "./chat/index.js";
+import { checkMutationAuth } from "./security.js";
 
 export const EXPLORER_TX_URL = "https://testnet-explorer.hskchain.net/tx/";
 
@@ -16,6 +18,8 @@ export interface ServerOptions {
   demo: boolean;
   staticDir?: string;
   apiToken?: string;
+  /** Refuse every POST (public viewer). */
+  readOnly?: boolean;
   heartbeatMs?: number;
 }
 
@@ -99,7 +103,8 @@ export function createDashboardServer(opts: ServerOptions): Server {
       }
       if (host !== req.headers.host) throw new HttpError(403, "cross-origin request refused");
     }
-    if (opts.apiToken && req.headers.authorization !== `Bearer ${opts.apiToken}`) throw new HttpError(401, "missing or bad API token");
+    const auth = checkMutationAuth({ readOnly: opts.readOnly ?? false, apiToken: opts.apiToken }, req.headers.authorization);
+    if (!auth.ok) throw new HttpError(auth.status, auth.error);
   }
 
   function meta() {
@@ -110,6 +115,7 @@ export function createDashboardServer(opts: ServerOptions): Server {
       explorerTxUrl: EXPLORER_TX_URL,
       llm: chat.llmEnabled,
       authRequired: Boolean(opts.apiToken),
+      readOnly: opts.readOnly ?? false,
     };
   }
 
@@ -131,6 +137,8 @@ export function createDashboardServer(opts: ServerOptions): Server {
         return send(res, 200, ctrl.getTrades(count(url, 50)));
       case "GET /api/risk":
         return send(res, 200, ctrl.getRiskConfig());
+      case "GET /api/risk/changes":
+        return send(res, 200, ctrl.getRiskChanges(count(url, 50)));
       case "GET /api/snapshot":
         return send(res, 200, {
           meta: meta(),
@@ -139,6 +147,7 @@ export function createDashboardServer(opts: ServerOptions): Server {
           spread: ctrl.getSpreadHistory(count(url, 300)),
           decisions: ctrl.getDecisions(50),
           trades: ctrl.getTrades(50),
+          riskChanges: ctrl.getRiskChanges(50),
         });
       case "POST /api/risk": {
         const body = asObject(await readJson(req));
@@ -200,8 +209,22 @@ export function createDashboardServer(opts: ServerOptions): Server {
     createReadStream(file).pipe(res);
   }
 
+  function healthz(res: ServerResponse): void {
+    try {
+      const s = ctrl.getStatus();
+      // Only coarse, non-sensitive fields: this endpoint is meant for load balancers and docker healthchecks.
+      send(res, 200, { ok: true, demo: opts.demo, chainId: s.chainId || 133, mode: s.mode, running: s.running, lastUpdate: s.lastUpdate, readOnly: opts.readOnly ?? false });
+    } catch {
+      send(res, 503, { ok: false });
+    }
+  }
+
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname === "/healthz") {
+      if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: "method not allowed" });
+      return healthz(res);
+    }
     if (!url.pathname.startsWith("/api/")) {
       if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: "method not allowed" });
       return serveStatic(res, url);
