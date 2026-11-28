@@ -1,0 +1,32 @@
+{
+  "name": "arbguard",
+  "version": "1.0.0",
+  "description": "ArbGuard - risk-first autonomous arbitrage agent for HSKSwap (testnet only)",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "watch": "tsx src/watcher/cli.ts",
+    "test:watch": "vitest",
+    "test:live": "LIVE_TESTS=1 vitest run test/live",
+    "verify:addresses": "tsx scripts/verify-addresses.ts",
+    "wallet:new": "tsx scripts/new-wallet.ts",
+    "wallet:balance": "tsx scripts/balance.ts",
+    "analyze": "tsx scripts/analyze-log.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "private": true
+}
