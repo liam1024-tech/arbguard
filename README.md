@@ -52,3 +52,30 @@ scripts      verify-addresses, wallet, balance, analyze-log
 test         unit tests + fixtures; test/live gated by LIVE_TESTS=1
 docs         INTERFACES.md for downstream components
 ```
+
+## Dashboard, API and chat (`src/server`, `web/`)
+
+```bash
+npm run dashboard          # build web/ and serve UI + API on http://127.0.0.1:8787 (mock controller)
+npm run web:dev            # Vite dev server on :5173, proxies /api to :8787 (run `npm run server` too)
+npm run screenshots        # headless Chrome -> docs/screenshots/*.png (uses the mock controller)
+```
+
+| Env var | Default | Meaning |
+| --- | --- | --- |
+| `ARBGUARD_CONTROLLER` | `mock` | `mock` = DEMO DATA replay of `data/spread-log.jsonl`; `real` = `createAgentController()` from `src/agent/index.ts` |
+| `ARBGUARD_HOST` / `ARBGUARD_PORT` | `127.0.0.1` / `8787` | bind address (localhost only by default) |
+| `ARBGUARD_API_TOKEN` | unset | if set, POST routes require `Authorization: Bearer <token>` |
+| `MOCK_TICK_MS` / `MOCK_SPREAD_LOG` | `2000` / `data/spread-log.jsonl` | mock replay speed / source |
+| `ANTHROPIC_API_KEY` | unset | enables the Claude (`claude-sonnet-5-5`) chat layer; without it the deterministic parser is used |
+
+API: `GET /api/{meta,status,spread?n,decisions?n,trades?n,risk,snapshot}`, `GET /api/events` (SSE stream of
+`AgentEvent`s), `POST /api/{risk,targets,pause,resume,kill-switch,chat}`. Cross-origin POSTs are refused.
+
+Chat: a deterministic parser (`src/server/chat/parser.ts`) maps commands such as `show pnl`, `why did you skip?`,
+`set slippage cap to 0.3%`, `set cooldown to 2m`, `risk appetite low`, `kill switch on` onto intents. The optional LLM
+layer exposes the same intents as tools; both paths call the same `AgentController` methods, so risk ceilings from
+`src/risk/config.ts` always apply, and every change is echoed with its validation result. Chat can engage the kill
+switch but not release it (dashboard button / `POST /api/kill-switch` only).
+
+![dashboard](docs/screenshots/dashboard.png)
