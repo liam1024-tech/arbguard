@@ -119,7 +119,7 @@ toJsonLine(value) / toJsonSafe(value)                         // bigint -> strin
 
 ## `src/agent/types.ts` (dashboard/chat contract, plain JSON)
 
-`AgentController { getStatus(); getSpreadHistory(n); getDecisions(n); getTrades(n); getRiskConfig();
+`AgentController { getStatus(); getSpreadHistory(n); getDecisions(n); getTrades(n); getRiskConfig(); getRiskChanges(n);
 setRiskConfig(partial, who?) -> {ok, errors[]}; setTargets({sizeUsdt?, tradeIntervalSec?, riskAppetite?, assets?}, who?);
 pause(); resume(); killSwitch(on, who?); subscribe(handler) -> unsubscribe }`. Amounts are human decimal strings.
 Real implementation: `createAgent({ forceDryRun? })` in `src/agent/index.ts` -> `{ agent, mode, stateOverride, release }`
@@ -156,3 +156,48 @@ Leg-2 failure: retry with fresh quotes, then unwind on the leg-1 pool if the los
 status `partial` + `pendingInventory`. Dry-run (default) never sends and uses `eth_call` state overrides (WHSK
 balance/allowance slots 0/1, USDT 4/5; the testnet RPC supports them), else quote-only. Live only if `ARBGUARD_LIVE=1` and
 chain id 133. Trades -> `data/trades.jsonl`. `ChainPort` abstracts the chain (mocked in tests).
+
+# Phase 3: interface fixes and server security
+
+## Contract additions (`src/agent/types.ts`)
+
+- `AgentController.getRiskChanges(n): RiskConfigChange[]`: last n risk-config change attempts, oldest first, read from
+  `data/risk-config-changes.jsonl`. `RiskConfigChange { ts, who /* actor */, changes /* patch: applied when ok, sanitized
+  echo when rejected */, ok /* accepted? */, errors[] }`. Rejected attempts are included and are also pushed to
+  subscribers as `risk-config` events (`change.ok === false`, `config` unchanged) via `RiskConfigStore.onAttempt`.
+  The mock keeps the same history in memory.
+- `TradeRecord.sizeUsdt: string | null`: USDT-valued notional. USDT_FIRST: the USDT size spent. WHSK_FIRST: USDT out of
+  leg 1 (`realizedOut`, else `expectedOut`), same definition as `LoopEdge.sizeUsdt`. Written by the executor for new
+  trades; `TradeLog.tail()` derives it for older rows with `deriveSizeUsdt()` (`src/executor/log.ts`) without rewriting
+  the file. `null` only when a legacy row has no leg-1 amounts.
+- `validateTargets(input, current)` and `DEFAULT_TARGETS` live in `src/agent/targets.ts` (re-exported from
+  `src/agent/controller.ts`); the real agent and the mock both use it. Size is capped by `maxPositionUsdt` at decision
+  time, not rejected at `setTargets`.
+
+## Decision trail: one row per block
+
+`Agent.start()` is idempotent (a second call returns the running loop's promise); concurrent `Agent.tick()` calls share
+the in-flight tick; a snapshot at a block `<=` the last decided block records nothing and `tick()` returns `null`. The
+last decided block is restored from `decisions.jsonl` on startup. The duplicate rows in
+`data/archive-20261128T055236Z/decisions.jsonl` (block 36328266) came from two agent loops writing to one data dir
+(independent cooldown clocks: 18.4 s vs 18.0 s); the per-dir lock (`data/agent.lock`) plus the guards above prevent it.
+
+## HTTP API additions (`src/server`)
+
+| Route | Auth | Notes |
+| --- | --- | --- |
+| `GET /healthz` | open | `{ ok, demo, chainId, mode, running, lastUpdate, readOnly }`, for docker/LB probes |
+| `GET /api/risk/changes?n=50` | open | `RiskConfigChange[]`, oldest first |
+| `GET /api/snapshot` | open | now also has `riskChanges` (last 50) |
+| `GET /api/meta` | open | now also has `readOnly` |
+| every `POST /api/*` | see below | pause, resume, kill-switch, risk, targets, chat |
+
+Bind/auth rules (`src/server/security.ts`, `resolveServerSecurity(env)`):
+
+- `ARBGUARD_HOST` (default `127.0.0.1`), `ARBGUARD_PORT` (default 8787). Dashboard, API, SSE and the agent share one port.
+- Loopback, no `ARBGUARD_API_TOKEN`: POSTs open (same-origin check still applies).
+- `ARBGUARD_API_TOKEN` set (>= 16 chars): every POST needs `Authorization: Bearer <token>` (timing-safe compare) -> 401.
+- Non-loopback, no token: public read-only mode, every POST -> 403; `ARBGUARD_CONTROLLER=real` refuses to start
+  (also enforced inside `createController`).
+- `ARBGUARD_READ_ONLY=1`: every POST -> 403 even with a token.
+
