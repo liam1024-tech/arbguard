@@ -35,6 +35,7 @@ Funding: the faucet at https://faucet.hsk.xyz (redirects to faucet.hskchain.net)
 | `npm run watcher` | Market watcher poll loop -> `data/spread-log.jsonl` |
 | `npm run analyze` | Summarise the JSONL log (min/median/max bps per size) |
 | `npm run verify:addresses` | Re-verify configured addresses on-chain |
+| `npm run activity` | Recent Swap events; flags txs hitting both pools (competing arbitrage) |
 | `npm run wallet:new` / `wallet:balance` | Create fresh testnet wallet / show balances |
 
 Watcher env vars: `WATCH_INTERVAL_MS` (default 10000), `WATCH_SIZES_USDT` (default `1,10,100,1000`),

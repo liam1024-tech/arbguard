@@ -13,7 +13,8 @@
     "wallet:new": "tsx scripts/new-wallet.ts",
     "wallet:balance": "tsx scripts/balance.ts",
     "analyze": "tsx scripts/analyze-log.ts",
-    "watcher": "tsx src/watcher/cli.ts"
+    "watcher": "tsx src/watcher/cli.ts",
+    "activity": "tsx scripts/pool-activity.ts"
   },
   "keywords": [],
   "author": "",
