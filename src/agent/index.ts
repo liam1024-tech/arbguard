@@ -2,7 +2,7 @@
  * Agent factory: wires the real watcher, risk store, executor and logs.
  * Mode is dry-run unless ARBGUARD_LIVE=1 AND the RPC chain id is 133 (and forceDryRun is not set).
  */
-import { assertTestnet, getAccount, getPublicClient, getWalletClient } from "../chain/clients.js";
+import { assertTestnet, dryRunAddress, getAccount, getPublicClient, getWalletClient } from "../chain/clients.js";
 import { Executor, probeStateOverride } from "../executor/executor.js";
 import { DEFAULT_TRADES_PATH, TradeLog } from "../executor/log.js";
 import { resolveMode, viemChainPort, type Mode } from "../executor/port.js";
@@ -42,7 +42,8 @@ export async function createAgent(opts: CreateAgentOptions = {}): Promise<Create
   await assertTestnet(client);
   const chainId = await client.getChainId();
   const mode: Mode = opts.forceDryRun ? "dry-run" : resolveMode(env, chainId);
-  const account = getAccount().address;
+  // Live needs the key; dry-run (default) runs without one (see dryRunAddress).
+  const account = mode === "live" ? getAccount().address : dryRunAddress(env);
   const port = viemChainPort(client, account, mode === "live" ? getWalletClient() : undefined);
   const stateOverride = await probeStateOverride(port);
   const dir = opts.dataDir ?? "data";

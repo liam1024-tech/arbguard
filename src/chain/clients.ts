@@ -54,6 +54,27 @@ export function getAccount(): Account {
   return privateKeyToAccount(pk as `0x${string}`);
 }
 
+/** Placeholder sender for dry-run without a key: eth_call simulations need a `from`, never a signature. */
+export const DRY_RUN_PLACEHOLDER_ADDRESS = "0x0000000000000000000000000000000000000133" as const;
+
+/**
+ * Address the agent watches/simulates from. Live mode needs PRIVATE_KEY (getAccount). Dry-run does not:
+ * PRIVATE_KEY's address if set (a malformed key still throws), else ARBGUARD_DRY_RUN_ADDRESS, else a placeholder.
+ */
+export function dryRunAddress(env: Record<string, string | undefined> = process.env): `0x${string}` {
+  if (env.PRIVATE_KEY?.trim()) {
+    const pk = env.PRIVATE_KEY.trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(pk)) throw new Error("PRIVATE_KEY malformed (expected 0x + 64 hex chars)");
+    return privateKeyToAccount(pk as `0x${string}`).address;
+  }
+  const a = env.ARBGUARD_DRY_RUN_ADDRESS?.trim();
+  if (a) {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(a)) throw new Error("ARBGUARD_DRY_RUN_ADDRESS malformed (expected 0x + 40 hex chars)");
+    return a as `0x${string}`;
+  }
+  return DRY_RUN_PLACEHOLDER_ADDRESS;
+}
+
 export function getWalletClient(): WalletClient<HttpTransport, Chain, Account> {
   return createWalletClient({ account: getAccount(), chain: hskTestnet, transport: makeTransport() });
 }
