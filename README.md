@@ -64,6 +64,7 @@ npm run screenshots        # headless Chrome -> docs/screenshots/*.png (uses the
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `ARBGUARD_CONTROLLER` | `mock` | `mock` = DEMO DATA replay of `data/spread-log.jsonl`; `real` = `createAgentController()` from `src/agent/index.ts` |
+| `ARBGUARD_DATA_DIR` | `data` | real controller only: where the agent writes its decision/trade/risk logs |
 | `ARBGUARD_HOST` / `ARBGUARD_PORT` | `127.0.0.1` / `8787` | bind address (localhost only by default) |
 | `ARBGUARD_API_TOKEN` | unset | if set, POST routes require `Authorization: Bearer <token>` |
 | `MOCK_TICK_MS` / `MOCK_SPREAD_LOG` | `2000` / `data/spread-log.jsonl` | mock replay speed / source |
@@ -78,4 +79,6 @@ layer exposes the same intents as tools; both paths call the same `AgentControll
 `src/risk/config.ts` always apply, and every change is echoed with its validation result. Chat can engage the kill
 switch but not release it (dashboard button / `POST /api/kill-switch` only).
 
-![dashboard](docs/screenshots/dashboard.png)
+![dashboard (mock, DEMO DATA)](docs/screenshots/dashboard.png)
+
+Real agent in dry-run against testnet: `docs/screenshots/dashboard-real-dryrun.png`.
