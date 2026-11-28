@@ -65,6 +65,16 @@
           <div id="kill-state" class="kill-state"></div>
           <dl class="limits" id="limits"></dl>
           <div class="last-change" id="last-change"></div>
+          <div class="operator" id="operator">
+            <div class="operator-state" id="operator-state">operator access: checking…</div>
+            <form class="token-form" id="token-form" autocomplete="off">
+              <input id="token-input" type="password" placeholder="API token (ARBGUARD_API_TOKEN)" aria-label="API token" />
+              <button class="btn" type="submit">Save token</button>
+              <button class="btn" type="button" id="token-clear">Clear</button>
+            </form>
+          </div>
+          <h3 class="subhead">Recent limit changes <span class="sub">accepted and rejected, newest first</span></h3>
+          <ul class="changes" id="risk-changes"></ul>
         </section>
 
         <section class="card chat-card">
@@ -95,7 +105,7 @@
         <div class="card-head"><div><h2>Trade log</h2><p class="sub">Each loop is two swaps (plus wrap/approve steps when needed). Tx hashes link to the HSK testnet explorer.</p></div></div>
         <div class="scroll">
           <table class="tbl trades">
-            <thead><tr><th>Time</th><th>Direction</th><th class="r">Size</th><th>Status</th><th class="r">Profit (USDT)</th><th class="r">Gas (HSK)</th><th>Legs &amp; transactions</th></tr></thead>
+            <thead><tr><th>Time</th><th>Direction</th><th class="r">Size</th><th class="r">Size (USDT)</th><th>Status</th><th class="r">Profit (USDT)</th><th class="r">Gas (HSK)</th><th>Legs &amp; transactions</th></tr></thead>
             <tbody id="trades"></tbody>
           </table>
         </div>

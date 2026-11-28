@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentStatus, DecisionRecord, RiskConfig, SpreadPoint, TradeRecord } from "../../src/agent/types";
+import type { AgentEvent, AgentStatus, DecisionRecord, RiskConfig, RiskConfigChange, SpreadPoint, TradeRecord } from "../../src/agent/types";
 import { LineChart } from "./chart";
 import { escapeHtml, fmtNum, fmtSigned, fmtTime, shortHash, txUrl } from "./format";
 import "./style.css";
@@ -10,6 +10,7 @@ interface Meta {
   explorerTxUrl: string;
   llm: boolean;
   authRequired: boolean;
+  readOnly?: boolean;
 }
 interface ChatAction {
   kind: string;
@@ -39,6 +40,9 @@ const state = {
   spread: [] as SpreadPoint[],
   decisions: [] as DecisionRecord[],
   trades: [] as TradeRecord[],
+  riskChanges: [] as RiskConfigChange[],
+  /** null = not verified yet; false = server rejected the stored token. */
+  tokenOk: null as boolean | null,
   window: 180,
   verdictFilter: "ALL" as "ALL" | "FIRE" | "SKIP",
   expanded: new Set<string>(),
@@ -54,18 +58,82 @@ function token(): string | null {
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   const t = token();
-  if (t) headers.authorization = `Bearer ${t}`;
+  if (t && body !== undefined) headers.authorization = `Bearer ${t}`;
   const res = await fetch(path, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
-  if (res.status === 401) {
-    const v = prompt("API token required (ARBGUARD_API_TOKEN):");
-    if (v) {
-      localStorage.setItem("arbguard.token", v);
-      return api(path, body);
-    }
-  }
   const json = (await res.json()) as T & { error?: string };
+  if (body !== undefined && res.status === 401) {
+    state.tokenOk = false;
+    renderOperator();
+    throw new Error("operator token required: enter ARBGUARD_API_TOKEN in the Risk guard panel");
+  }
+  if (body !== undefined && res.ok && t) state.tokenOk = true;
   if (!res.ok && res.status !== 422) throw new Error(json.error ?? res.statusText);
   return json;
+}
+
+/** Operator actions possible from this browser? (read-only servers: never; token servers: only with a token.) */
+function canOperate(): boolean {
+  const m = state.meta;
+  if (!m || m.readOnly) return false;
+  if (!m.authRequired) return true;
+  return token() !== null && state.tokenOk !== false;
+}
+
+async function operatorAction(fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    state.lastChange = { ok: false, text: err instanceof Error ? err.message : String(err), ts: new Date().toISOString() };
+    renderRisk();
+  }
+}
+
+function renderOperator(): void {
+  const m = state.meta;
+  const el = $("operator-state");
+  const form = $("token-form");
+  const t = token();
+  if (!m) return;
+  if (m.readOnly) {
+    el.innerHTML = `operator access: <b class="warn">read-only public view</b>. Pause, kill switch, limit changes and chat are disabled on this server.`;
+    form.hidden = true;
+  } else if (!m.authRequired) {
+    el.innerHTML = `operator access: <b class="ok">open</b> (local server, no token configured)`;
+    form.hidden = true;
+  } else {
+    form.hidden = false;
+    el.innerHTML = !t
+      ? `operator access: <b class="warn">locked</b>. Enter the API token to pause, kill or change limits.`
+      : state.tokenOk === false
+        ? `operator access: <b class="bad">token rejected</b>. Check ARBGUARD_API_TOKEN.`
+        : `operator access: <b class="ok">token set</b>${state.tokenOk ? " (verified)" : " (verified on first action)"}`;
+  }
+  const can = canOperate();
+  for (const id of ["btn-pause", "btn-kill"]) {
+    const b = $<HTMLButtonElement>(id);
+    b.disabled = !can;
+    b.title = can ? "" : m.readOnly ? "Read-only public view" : "Enter the operator API token first";
+  }
+  const chatBtn = $("chat-form").querySelector("button");
+  const chatIn = $<HTMLInputElement>("chat-input");
+  if (chatBtn) (chatBtn as HTMLButtonElement).disabled = !can;
+  chatIn.disabled = !can;
+  chatIn.placeholder = can ? "e.g. set slippage cap to 30 bps" : m.readOnly ? "chat disabled: read-only public view" : "chat needs the operator API token";
+}
+
+function renderRiskChanges(): void {
+  const rows = state.riskChanges.slice(-20).reverse();
+  $("risk-changes").innerHTML =
+    rows
+      .map((c) => {
+        const patch = Object.entries(c.changes)
+          .map(([k, v]) => `${k}=${String(v)}`)
+          .join(", ");
+        return `<li><span class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓ accepted" : "✕ rejected"}</span><span class="mono">${escapeHtml(patch || "(empty)")} <span class="who">by ${escapeHtml(c.who)}</span></span><time>${fmtTime(c.ts)}</time>${
+          c.errors.length ? `<span class="errs">${escapeHtml(c.errors.join("; "))}</span>` : ""
+        }</li>`;
+      })
+      .join("") || `<li><span class="empty">No changes recorded yet.</span></li>`;
 }
 
 // ---------- header & KPIs ----------
@@ -212,6 +280,8 @@ function renderRisk(): void {
   kb.textContent = r.killSwitch ? "Release kill switch" : "Kill switch";
   kb.className = r.killSwitch ? "btn" : "btn btn-danger";
   $("btn-pause").textContent = s.paused ? "Resume" : "Pause";
+  renderRiskChanges();
+  renderOperator();
   const lc = state.lastChange;
   $("last-change").innerHTML = lc ? `<span class="${lc.ok ? "ok" : "bad"}">${lc.ok ? "✓" : "✕"}</span> ${escapeHtml(lc.text)} <time>${fmtTime(lc.ts)}</time>` : "";
 }
@@ -293,11 +363,12 @@ function renderTrades(): void {
         const p = Number(t.profitUsdt);
         const unit = t.direction === "USDT_FIRST" ? "USDT" : "WHSK";
         return `<tr><td class="mono">${fmtTime(t.ts)}</td><td>${t.direction === "USDT_FIRST" ? "USDT → WHSK → USDT" : "WHSK → USDT → WHSK"}<div class="muted small">${escapeHtml(t.mode)}</div></td>
-        <td class="r mono">${fmtNum(t.size, unit === "USDT" ? 2 : 4)} <span class="muted">${unit}</span></td><td><span class="pill pill-${t.status}">${t.status}</span></td>
+        <td class="r mono">${fmtNum(t.size, unit === "USDT" ? 2 : 4)} <span class="muted">${unit}</span></td>
+        <td class="r mono">${t.sizeUsdt !== null && t.sizeUsdt !== undefined ? fmtNum(t.sizeUsdt, 2) : "–"}</td><td><span class="pill pill-${t.status}">${t.status}</span></td>
         <td class="r mono ${p >= 0 ? "pos" : "neg"}">${fmtSigned(p, 4)}</td><td class="r mono muted">${fmtNum(t.gasCostHsk, 5)}</td>
         <td>${legsCell(t)}</td></tr>`;
       })
-      .join("") || `<tr><td colspan="7" class="empty">No trades yet.</td></tr>`;
+      .join("") || `<tr><td colspan="8" class="empty">No trades yet.</td></tr>`;
 }
 
 // ---------- chat ----------
@@ -400,6 +471,10 @@ function onEvent(ev: AgentEvent): void {
       break;
     case "risk-config":
       state.risk = ev.config;
+      if (!state.riskChanges.some((c) => c.ts === ev.change.ts && c.who === ev.change.who && JSON.stringify(c.changes) === JSON.stringify(ev.change.changes))) {
+        state.riskChanges.push(ev.change);
+        cap(state.riskChanges, 200);
+      }
       break;
     case "error":
       console.warn("[agent]", ev.message);
@@ -417,6 +492,7 @@ function setConn(ok: boolean): void {
 async function loadSnapshot(): Promise<void> {
   const snap = await api<{ meta: Meta; status: AgentStatus; risk: RiskConfig; spread: SpreadPoint[]; decisions: DecisionRecord[]; trades: TradeRecord[] }>("/api/snapshot?n=2000");
   state.meta = snap.meta;
+  state.riskChanges = await api<RiskConfigChange[]>("/api/risk/changes?n=100");
   state.status = snap.status;
   state.risk = snap.risk;
   state.spread = snap.spread;
@@ -460,18 +536,36 @@ function setupControls(): void {
     else state.expanded.add(id);
     renderDecisions();
   });
-  $("btn-kill").addEventListener("click", async () => {
-    const on = !state.risk?.killSwitch;
-    if (!on && !confirm("Release the kill switch and allow trading again?")) return;
-    const r = await api<{ ok: boolean; killSwitch: boolean }>("/api/kill-switch", { on });
-    state.lastChange = { ok: r.ok, text: `kill switch ${on ? "ON" : "OFF"} (dashboard)`, ts: new Date().toISOString() };
-    if (state.risk) state.risk = { ...state.risk, killSwitch: r.killSwitch };
-    renderAll();
+  $("btn-kill").addEventListener("click", () =>
+    operatorAction(async () => {
+      const on = !state.risk?.killSwitch;
+      if (!on && !confirm("Release the kill switch and allow trading again?")) return;
+      const r = await api<{ ok: boolean; killSwitch: boolean }>("/api/kill-switch", { on });
+      state.lastChange = { ok: r.ok, text: `kill switch ${on ? "ON" : "OFF"} (dashboard)`, ts: new Date().toISOString() };
+      if (state.risk) state.risk = { ...state.risk, killSwitch: r.killSwitch };
+      renderAll();
+    }),
+  );
+  $("btn-pause").addEventListener("click", () =>
+    operatorAction(async () => {
+      await api(state.status?.paused ? "/api/resume" : "/api/pause", {});
+      state.status = await api<AgentStatus>("/api/status");
+      renderAll();
+    }),
+  );
+  $("token-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = $<HTMLInputElement>("token-input");
+    const v = input.value.trim();
+    input.value = "";
+    if (v) localStorage.setItem("arbguard.token", v);
+    state.tokenOk = null;
+    renderOperator();
   });
-  $("btn-pause").addEventListener("click", async () => {
-    await api(state.status?.paused ? "/api/resume" : "/api/pause", {});
-    state.status = await api<AgentStatus>("/api/status");
-    renderAll();
+  $("token-clear").addEventListener("click", () => {
+    localStorage.removeItem("arbguard.token");
+    state.tokenOk = null;
+    renderOperator();
   });
 }
 
