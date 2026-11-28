@@ -345,11 +345,17 @@ done for the live proof.
 
 ### 4. Docker / hosted demo
 
-`Dockerfile` and `docker-compose.yml` run the dashboard with the real controller in **dry-run** (`ARBGUARD_LIVE` is
-not set) and `./data` mounted. On a non-loopback host the server is a public read-only viewer that refuses every
-POST, unless `ARBGUARD_API_TOKEN` (at least 16 characters) is set. The real controller refuses to start on a
-non-loopback host without a token. The rules live in `src/server/security.ts`, and hosting details are in
-[docs/DEPLOY.md](docs/DEPLOY.md).
+```bash
+cp .env.example .env         # optional; defaults are the mock controller, dry-run, no key
+docker compose up -d --build # dashboard + API + agent on one port, published on 127.0.0.1:8787
+```
+
+The image runs as a non-root user with a read-only filesystem, keeps its logs in a named volume, and has a
+`/healthz` health check. The safe defaults are the mock controller, dry-run, and no private key. Set
+`ARBGUARD_CONTROLLER=real` to watch live testnet quotes (still dry-run unless `ARBGUARD_LIVE=1`). On a non-loopback
+bind without `ARBGUARD_API_TOKEN` (at least 16 characters), the server becomes a read-only public viewer that refuses
+every POST, and the real controller refuses to start. The rules live in `src/server/security.ts`. Hosting, TLS and
+backups are covered in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Tests
 
@@ -359,7 +365,7 @@ npm run typecheck            # tsc --noEmit
 npm run test:live            # read-only live tests against testnet (LIVE_TESTS=1)
 ```
 
-At the time of writing, `npm test` reports 182 passing tests and 6 skipped (the live suite). Coverage includes edge
+At the time of writing, `npm test` reports 210 passing tests, with 6 skipped (the live suite). Coverage includes edge
 math, the signal engine, every risk rule (including adversarial and corrupted proposals, ceilings, the
 chat-cannot-release rule and fail-safe config loading), the executor with a mock chain (leg-2 retry, unwind, partial
 inventory), PnL, the agent loop, the lock, the chat parser, the LLM tool mapping and the HTTP routes.
